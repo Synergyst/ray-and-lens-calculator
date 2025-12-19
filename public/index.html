@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>LWIR Lens Matcher — Catalogue Optimiser + Rays (Proxy)</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar__left">
+      <h1>LWIR Lens Matcher — Catalogue Optimiser + Rays (Proxy)</h1>
+      <p class="subtitle">
+        Dense local-first tool: catalogue + optimiser + blueprint rays + per-element overrides + save/load.
+      </p>
+    </div>
+    <div class="topbar__right" id="statusPill" title="Proxy mode: thin-lens-ish preview; not full surface ray tracing.">
+      Proxy mode
+    </div>
+  </header>
+  <main class="layout layout--two">
+    <aside class="sidebar">
+      <section class="panel">
+        <h2>Camera / stock lens</h2>
+        <div class="grid2">
+          <label class="field">
+            <span>Stock focal length f₀ (mm)</span>
+            <input id="factoryFocalMm" type="number" min="1" max="200" step="0.1" value="9" />
+          </label>
+          <label class="field">
+            <span>Field half-angle to support (°)</span>
+            <input id="halfAngleDeg" type="number" min="0.1" max="45" step="0.1" value="12" />
+          </label>
+          <label class="field">
+            <span>Spacing to stock lens (mm)</span>
+            <input id="spacingMm" type="number" min="0" max="500" step="0.1" value="10" />
+          </label>
+          <label class="field">
+            <span>Max acceptable vignette loss (%)</span>
+            <input id="maxVignettePct" type="number" min="0" max="90" step="1" value="20" />
+          </label>
+          <label class="field">
+            <span>Max OD you can fit (mm)</span>
+            <input id="maxOdMm" type="number" min="1" max="500" step="0.1" value="60" />
+          </label>
+          <label class="field">
+            <span>Max total combo length (mm)</span>
+            <input id="maxLengthMm" type="number" min="0" max="2000" step="1" value="0" />
+          </label>
+        </div>
+      </section>
+      <section class="panel">
+        <h2>Search</h2>
+        <div class="grid2">
+          <label class="field">
+            <span>Top K results per N</span>
+            <input id="topK" type="number" min="1" max="50" step="1" value="6" />
+          </label>
+          <label class="field">
+            <span>Max catalogue size to consider</span>
+            <input id="maxCatalogue" type="number" min="10" max="5000" step="10" value="600" />
+          </label>
+          <label class="field"><span>Search N=2</span><input id="enableN2" type="checkbox" checked /></label>
+          <label class="field"><span>Search N=3</span><input id="enableN3" type="checkbox" checked /></label>
+          <label class="field"><span>Search N=4</span><input id="enableN4" type="checkbox" checked /></label>
+          <label class="field"><span>Allow repeated lens</span><input id="allowRepeat" type="checkbox" /></label>
+        </div>
+      </section>
+      <section class="panel">
+        <h2>Catalogue</h2>
+        <label class="field">
+          <span>Lines: name?, diameter(mm), focal(mm), tokens (comma-delimited)</span>
+          <textarea id="catalogueText" class="textarea textarea--mono" rows="12" spellcheck="false"></textarea>
+          <small class="help">
+            Tokens supported after numbers: <code>mat=znse|ge|caf2|custom</code>, <code>shape=pcx|bcx|pcv|bcv|meniscus_pos|meniscus_neg</code>,
+            <code>flip=0|1</code>, <code>te=2.0</code>, <code>n=2.4</code>, <code>lensmaker=0|1</code>, <code>r1=..</code>, <code>r2=..</code>, <code>coat=none</code>.
+          </small>
+        </label>
+      </section>
+      <section class="panel">
+        <h2>Save / Load (server)</h2>
+        <div class="rowBtns">
+          <button id="loadFromServerBtn" class="btn">Load from server</button>
+          <button id="loadHardcodedBtn" class="btn btn--ghost" title="Restore the built-in default catalogue text">Load hardcoded DB</button>
+          <button id="saveToServerBtn" class="btn">Save to server</button>
+        </div>
+
+        <div class="rowBtns" style="margin-top:8px;">
+          <button id="downloadCsvBtn" class="btn">Download CSV</button>
+          <button id="downloadJsonBtn" class="btn">Download JSON</button>
+        </div>
+
+        <label class="field" style="margin-top:8px;">
+          <span>Include overrides in server save</span>
+          <label style="display:flex;align-items:center;gap:10px;">
+            <input id="includeOverrides" type="checkbox" />
+            <span class="help" style="margin:0;">Also save the per-lens overrides map (localStorage) inside <code>data/catalogue.json</code>.</span>
+          </label>
+        </label>
+
+        <div class="grid2" style="margin-top:8px;">
+          <label class="field">
+            <span>Save password</span>
+            <input id="savePassword" type="password" value="password" />
+            <small class="help">Required for saving. Loading is public.</small>
+          </label>
+          <div class="field">
+            <span>Status</span>
+            <div id="serverStatus" class="help">Idle.</div>
+            <small class="help">Saves to: <code>data/catalogue.json</code> and <code>data/catalogue.csv</code>.</small>
+          </div>
+        </div>
+      </section>
+      <section class="panel">
+        <h2>Manual lens entry builder</h2>
+        <div class="grid2">
+          <label class="field">
+            <span>Name</span>
+            <input id="bName" type="text" placeholder="e.g. CalOp Ge PCX f17.8 D13.9" />
+          </label>
+          <label class="field">
+            <span>Material</span>
+            <select id="bMat">
+              <option value="">(unknown)</option>
+              <option value="znse">ZnSe</option>
+              <option value="ge">Germanium (Ge)</option>
+              <option value="caf2">CaF₂</option>
+              <option value="custom">Custom n</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Diameter (mm)</span>
+            <input id="bD" type="number" step="0.01" placeholder="13.9" />
+          </label>
+          <label class="field">
+            <span>Focal length (mm)</span>
+            <input id="bF" type="number" step="0.01" placeholder="17.8" />
+          </label>
+          <label class="field">
+            <span>Shape/style</span>
+            <select id="bShape">
+              <option value="">(unknown)</option>
+              <option value="pcx">Plano-convex (one flat, one convex)</option>
+              <option value="pcv">Plano-concave (one flat, one concave)</option>
+              <option value="bcx">Bi-convex</option>
+              <option value="bcv">Bi-concave</option>
+              <option value="meniscus_pos">Meniscus (+)</option>
+              <option value="meniscus_neg">Meniscus (−)</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Flip (swap faces)</span>
+            <select id="bFlip">
+              <option value="0">No</option>
+              <option value="1">Yes</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Edge thickness te (mm)</span>
+            <input id="bTe" type="number" step="0.1" placeholder="2.0" />
+          </label>
+          <label class="field">
+            <span>Coating</span>
+            <input id="bCoat" type="text" placeholder="none / AR / unknown" />
+          </label>
+          <label class="field">
+            <span>Custom n (only if material=custom)</span>
+            <input id="bN" type="number" step="0.01" placeholder="2.4" />
+          </label>
+          <label class="field">
+            <span>Notes</span>
+            <input id="bNotes" type="text" placeholder="e.g. listing says one side flat" />
+          </label>
+        </div>
+        <div class="rowBtns" style="margin-top:10px;">
+          <button id="buildLineBtn" class="btn">Build line</button>
+          <button id="appendLineBtn" class="btn">Append to catalogue</button>
+        </div>
+        <div id="builderWarnings" class="help" style="margin-top:8px;"></div>
+        <textarea id="builtLine" class="textarea textarea--mono" rows="3" readonly spellcheck="false"></textarea>
+      </section>
+      <section class="panel">
+        <h2>Guard rails</h2>
+        <div id="guardRails" class="guardrails"></div>
+      </section>
+    </aside>
+    <section class="maincol">
+      <section class="panel">
+        <h2>Results (constraints)</h2>
+        <div class="outputs" id="outputs"></div>
+      </section>
+      <section class="panel">
+        <h2>Top combinations</h2>
+        <div id="comboResults" class="rankWrap"></div>
+        <div class="outHint">
+          Click headers to sort. “See rays” opens blueprint view + per-element overrides.
+        </div>
+      </section>
+      <section class="panel">
+        <h2>Export (top combinations JSON)</h2>
+        <div class="rowBtns">
+          <button id="copyJsonBtn" class="btn">Copy JSON</button>
+          <span id="copyJsonStatus" class="copyStatus"></span>
+        </div>
+        <textarea id="exportJson" class="textarea textarea--mono" rows="16" readonly spellcheck="false"></textarea>
+      </section>
+    </section>
+  </main>
+  <!-- Rays modal -->
+  <div id="raysModal" class="modal" aria-hidden="true">
+    <div class="modal__backdrop" data-close="1"></div>
+    <div class="modal__panel modal__panel--wide" role="dialog" aria-modal="true" aria-label="Ray diagram">
+      <div class="modal__top">
+        <div class="modal__title" id="raysTitle">Blueprint rays</div>
+        <div class="modal__actions">
+          <button id="openHelpBtn" class="btn btn--ghost">Help</button>
+          <button class="btn" data-close="1">Close</button>
+        </div>
+      </div>
+      <div class="modalGrid">
+        <div class="modalGrid__canvas">
+          <canvas id="raysCanvas" width="980" height="420" class="rayCanvas"></canvas>
+          <div class="outHint">
+            Rays are a proxy: thin-lens “kick” per element. Overrides change the effective power so rays visibly change.
+          </div>
+        </div>
+        <div class="modalGrid__side">
+          <div class="panel panel--flat">
+            <h2 style="margin-bottom:8px;">Element overrides</h2>
+            <div id="lensOverrides" class="overrides"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <!-- Help modal -->
+  <div id="helpModal" class="modal" aria-hidden="true">
+    <div class="modal__backdrop" data-close="1"></div>
+    <div class="modal__panel" role="dialog" aria-modal="true" aria-label="Lens shape help">
+      <div class="modal__top">
+        <div class="modal__title">Lens shape/style help</div>
+        <div class="modal__actions">
+          <button class="btn" data-close="1">Close</button>
+        </div>
+      </div>
+      <div class="helpText">
+        <p>
+          This preview is a <strong>proxy</strong> (thin-lens per element). The shape/material selections adjust the effective power
+          used for ray bending so you can see expected directional behaviour.
+        </p>
+        <h3>Which side is “front”?</h3>
+        <p>
+          “Front” means the side facing incoming radiation (left-to-right). Flipping swaps which face is front/back.
+        </p>
+        <h3>Shapes</h3>
+        <ul>
+          <li><strong>Plano-convex (PCX)</strong>: converging.</li>
+          <li><strong>Bi-convex (BCX)</strong>: converging, stronger for a given listed focal length in the proxy.</li>
+          <li><strong>Plano-concave (PCV)</strong>: diverging.</li>
+          <li><strong>Bi-concave (BCV)</strong>: diverging, stronger.</li>
+          <li><strong>Meniscus (+)</strong>: net converging.</li>
+          <li><strong>Meniscus (−)</strong>: net diverging.</li>
+        </ul>
+        <h3>Material (n)</h3>
+        <p>
+          Higher refractive index generally increases power for the same curvatures. In this proxy, material changes the effective power scaling.
+        </p>
+      </div>
+    </div>
+  </div>
+  <footer class="footer">
+    <span>Local-first • Dense proxy optimiser</span>
+  </footer>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,1308 @@
+import { validateAndNormaliseInputs, renderGuardRails } from './js/ui/guardrails.js';
+import { drawRayDiagram, computeBoundsFromRays } from './js/render/rayCanvas.js';
+/* ---------- Pricing ---------- */
+const DIAMETER_PRICE_USD = new Map([
+  [20, 25.04],
+  [19.05, 25.04],
+  [18, 25.04],
+  [15, 26.45],
+  [12, 24.77]
+]);
+function lookupPriceUsdByDiameter(dMm) {
+  const tol = 1e-3;
+  for (const [k, v] of DIAMETER_PRICE_USD.entries()) {
+    if (Math.abs(dMm - k) <= tol) return v;
+  }
+  return null;
+}
+/* ---------- Materials + shapes (proxy) ---------- */
+const MATERIALS = [
+  { id: 'znse', name: 'ZnSe', n: 2.40 },
+  { id: 'ge', name: 'Germanium (Ge)', n: 4.00 },
+  { id: 'caf2', name: 'CaF₂', n: 1.40 },
+  { id: 'custom', name: 'Custom (enter n)', n: 2.00 }
+];
+const SHAPES = [
+  { id: 'pcx', name: 'Plano‑convex (PCX)', powerSign: +1, powerFactor: 0.95 },
+  { id: 'bcx', name: 'Bi‑convex (BCX)', powerSign: +1, powerFactor: 0.85 },
+  { id: 'pcv', name: 'Plano‑concave (PCV)', powerSign: -1, powerFactor: 0.95 },
+  { id: 'bcv', name: 'Bi‑concave (BCV)', powerSign: -1, powerFactor: 0.85 },
+  { id: 'meniscus_pos', name: 'Meniscus (+)', powerSign: +1, powerFactor: 0.90 },
+  { id: 'meniscus_neg', name: 'Meniscus (−)', powerSign: -1, powerFactor: 0.90 }
+];
+function shapeById(id) {
+  return SHAPES.find(s => s.id === id) || SHAPES[0];
+}
+function materialById(id) {
+  return MATERIALS.find(m => m.id === id) || MATERIALS[0];
+}
+/* ---------- Sorting ---------- */
+const sortStateByN = new Map(); // N -> { key, dir }
+/* ---------- UI ---------- */
+const els = {
+  statusPill: document.getElementById('statusPill'),
+  guardRails: document.getElementById('guardRails'),
+  outputs: document.getElementById('outputs'),
+  comboResults: document.getElementById('comboResults'),
+  factoryFocalMm: document.getElementById('factoryFocalMm'),
+  halfAngleDeg: document.getElementById('halfAngleDeg'),
+  spacingMm: document.getElementById('spacingMm'),
+  maxVignettePct: document.getElementById('maxVignettePct'),
+  maxOdMm: document.getElementById('maxOdMm'),
+  maxLengthMm: document.getElementById('maxLengthMm'),
+  topK: document.getElementById('topK'),
+  maxCatalogue: document.getElementById('maxCatalogue'),
+  enableN2: document.getElementById('enableN2'),
+  enableN3: document.getElementById('enableN3'),
+  enableN4: document.getElementById('enableN4'),
+  allowRepeat: document.getElementById('allowRepeat'),
+  catalogueText: document.getElementById('catalogueText'),
+  exportJson: document.getElementById('exportJson'),
+  copyJsonBtn: document.getElementById('copyJsonBtn'),
+  copyJsonStatus: document.getElementById('copyJsonStatus'),
+  // server save/load
+  loadFromServerBtn: document.getElementById('loadFromServerBtn'),
+  saveToServerBtn: document.getElementById('saveToServerBtn'),
+  savePassword: document.getElementById('savePassword'),
+  serverStatus: document.getElementById('serverStatus'),
+  // downloads + override-save option + hardcoded DB
+  downloadCsvBtn: document.getElementById('downloadCsvBtn'),
+  downloadJsonBtn: document.getElementById('downloadJsonBtn'),
+  includeOverrides: document.getElementById('includeOverrides'),
+  loadHardcodedBtn: document.getElementById('loadHardcodedBtn'),
+  // builder
+  bName: document.getElementById('bName'),
+  bMat: document.getElementById('bMat'),
+  bD: document.getElementById('bD'),
+  bF: document.getElementById('bF'),
+  bShape: document.getElementById('bShape'),
+  bFlip: document.getElementById('bFlip'),
+  bTe: document.getElementById('bTe'),
+  bCoat: document.getElementById('bCoat'),
+  bN: document.getElementById('bN'),
+  bNotes: document.getElementById('bNotes'),
+  buildLineBtn: document.getElementById('buildLineBtn'),
+  appendLineBtn: document.getElementById('appendLineBtn'),
+  builderWarnings: document.getElementById('builderWarnings'),
+  builtLine: document.getElementById('builtLine'),
+  // rays modal + overrides
+  raysModal: document.getElementById('raysModal'),
+  raysCanvas: document.getElementById('raysCanvas'),
+  raysTitle: document.getElementById('raysTitle'),
+  lensOverrides: document.getElementById('lensOverrides'),
+  // help modal
+  helpModal: document.getElementById('helpModal'),
+  openHelpBtn: document.getElementById('openHelpBtn')
+};
+const state = {
+  inputs: {
+    camera: { factoryFocalMm: 9, resX: 0, resY: 0, pixelPitchUm: 0 },
+    sim: { halfAngleDeg: 12 },
+    attachment: { enable: false, angularMag: 1, clearApertureMm: 1, outerDiameterMm: 1, spacingMm: 10 },
+    mode: { colorMode: 'calculator' },
+    calculator: {
+      maxVignettePct: 20,
+      maxOdMm: 60,
+      maxLengthMm: 0,
+      topK: 6,
+      maxCatalogue: 600,
+      enableN2: true,
+      enableN3: true,
+      enableN4: true,
+      allowRepeat: false,
+      catalogueText: ''
+    }
+  },
+  activeCombo: null
+};
+function clamp(n, min, max) {
+  if (!Number.isFinite(n)) return min;
+  return Math.min(max, Math.max(min, n));
+}
+function escapeHtml(s) {
+  return String(s)
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#039;');
+}
+function setStatus(text) {
+  els.statusPill.textContent = text;
+}
+/* ---------- Overrides persistence (derived from catalogue tokens, overridden by localStorage) ---------- */
+function lensKey(e) {
+  return `${e.name}|${e.diameterMm}|${e.focalMm}`;
+}
+function loadOverridesFromStorage() {
+  try {
+    const raw = localStorage.getItem('lwirOverridesV2');
+    if (!raw) return new Map();
+    return new Map(Object.entries(JSON.parse(raw)));
+  } catch {
+    return new Map();
+  }
+}
+function saveOverridesToStorage(map) {
+  try {
+    localStorage.setItem('lwirOverridesV2', JSON.stringify(Object.fromEntries(map.entries())));
+  } catch {
+    // ignore
+  }
+}
+const userOverrides = loadOverridesFromStorage();
+function makeGeneratedDefaults() {
+  return {
+    materialId: 'znse',
+    customN: 2.4,
+    shapeId: 'pcx',
+    flip: false,
+    edgeThicknessMm: 2.0,
+    coating: null,
+    useLensmaker: false,
+    R1Mm: 0,
+    R2Mm: 0
+  };
+}
+function mergeOverride(base, hint, user) {
+  // order of precedence: base < hint < user
+  return { ...base, ...(hint || {}), ...(user || {}) };
+}
+function getOverride(e) {
+  const base = makeGeneratedDefaults();
+  const hint = e.catalogueDefaults || null;
+  const user = userOverrides.get(lensKey(e)) || null;
+  return mergeOverride(base, hint, user);
+}
+function setOverride(e, patch) {
+  const key = lensKey(e);
+  const cur = getOverride(e);
+  const next = { ...cur, ...patch };
+  // Store only user-chosen values (patching current); keep full object for simplicity.
+  userOverrides.set(key, next);
+  saveOverridesToStorage(userOverrides);
+}
+/* ---------- Catalogue token parsing ---------- */
+function parseTokens(parts) {
+  const tokens = {};
+  for (const p of parts) {
+    const m = p.match(/^([a-zA-Z0-9_]+)\s*=\s*(.+)$/);
+    if (!m) continue;
+    tokens[m[1].toLowerCase()] = String(m[2]).trim();
+  }
+  return tokens;
+}
+function normaliseCatalogueDefaults(tokens) {
+  const cd = {};
+  if (tokens.mat) cd.materialId = tokens.mat.toLowerCase();
+  if (tokens.shape) cd.shapeId = tokens.shape.toLowerCase();
+  if (tokens.flip) cd.flip = (tokens.flip === '1' || tokens.flip === 'true');
+  if (tokens.te) {
+    const te = Number(tokens.te);
+    if (Number.isFinite(te) && te > 0) cd.edgeThicknessMm = te;
+  }
+  if (tokens.coat) cd.coating = tokens.coat;
+  if (tokens.n) {
+    const n = Number(tokens.n);
+    if (Number.isFinite(n) && n > 1) cd.customN = n;
+  }
+  if (tokens.lensmaker) cd.useLensmaker = (tokens.lensmaker === '1' || tokens.lensmaker === 'true');
+  if (tokens.r1) {
+    const r1 = Number(tokens.r1);
+    if (Number.isFinite(r1)) cd.R1Mm = r1;
+  }
+  if (tokens.r2) {
+    const r2 = Number(tokens.r2);
+    if (Number.isFinite(r2)) cd.R2Mm = r2;
+  }
+  return cd;
+}
+/* ---------- Inputs ---------- */
+function readInputs() {
+  state.inputs.camera.factoryFocalMm = Number(els.factoryFocalMm.value);
+  state.inputs.sim.halfAngleDeg = Number(els.halfAngleDeg.value);
+  state.inputs.attachment.spacingMm = Number(els.spacingMm.value);
+  state.inputs.calculator.maxVignettePct = Number(els.maxVignettePct.value);
+  state.inputs.calculator.maxOdMm = Number(els.maxOdMm.value);
+  state.inputs.calculator.maxLengthMm = Number(els.maxLengthMm.value);
+  state.inputs.calculator.topK = Number(els.topK.value);
+  state.inputs.calculator.maxCatalogue = Number(els.maxCatalogue.value);
+  state.inputs.calculator.enableN2 = Boolean(els.enableN2.checked);
+  state.inputs.calculator.enableN3 = Boolean(els.enableN3.checked);
+  state.inputs.calculator.enableN4 = Boolean(els.enableN4.checked);
+  state.inputs.calculator.allowRepeat = Boolean(els.allowRepeat.checked);
+  state.inputs.calculator.catalogueText = String(els.catalogueText.value || '');
+}
+function computeRequiredCaProxy(spacingMm, halfAngleDeg, maxVignettePct) {
+  const theta = (halfAngleDeg * Math.PI) / 180;
+  const dNoClip = 2 * Math.abs(spacingMm * Math.tan(theta));
+  const allow = clamp(maxVignettePct, 0, 90) / 100;
+  const dAllowed = dNoClip * (1 - allow);
+  return { dNoClip, dAllowed };
+}
+function parseCatalogue(text) {
+  const lines = String(text || '')
+    .split(/\r?\n/)
+    .map(l => l.trim())
+    .filter(l => l && !l.startsWith('#'));
+  const parsed = [];
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i];
+    const parts = raw.includes(',')
+      ? raw.split(',').map(s => s.trim()).filter(Boolean)
+      : raw.split(/\s+/).map(s => s.trim()).filter(Boolean);
+    if (parts.length < 2) {
+      parsed.push({ ok: false, line: i + 1, raw, err: 'Need at least: diameter, focalLength.' });
+      continue;
+    }
+    // find last two numeric fields for D,f
+    const nums = parts.map(p => Number(p));
+    let fIdx = -1, dIdx = -1;
+    for (let j = parts.length - 1; j >= 0; j--) {
+      if (Number.isFinite(nums[j])) {
+        if (fIdx === -1) fIdx = j;
+        else { dIdx = j; break; }
+      }
+    }
+    if (dIdx === -1 || fIdx === -1) {
+      parsed.push({ ok: false, line: i + 1, raw, err: 'Could not find two numeric fields for D and f.' });
+      continue;
+    }
+    const D = nums[dIdx];
+    const f = nums[fIdx];
+    if (!(D > 0) || f === 0) {
+      parsed.push({ ok: false, line: i + 1, raw, err: 'Diameter must be >0 and focal must be non-zero.' });
+      continue;
+    }
+    const name = (parts.slice(0, dIdx).join(' ') || `Line ${i + 1}`).trim();
+    const tokenParts = parts.slice(fIdx + 1);
+    const tokens = parseTokens(tokenParts);
+    const catalogueDefaults = normaliseCatalogueDefaults(tokens);
+    parsed.push({
+      ok: true,
+      line: i + 1,
+      raw,
+      name,
+      Dmm: D,
+      fmm: f,
+      priceUsd: (Number.isFinite(Number(tokens.price)) ? Number(tokens.price) : lookupPriceUsdByDiameter(D)),
+      catalogueDefaults
+    });
+  }
+  return parsed;
+}
+/* ---------- Combo computation ---------- */
+function computeCombo(combo, cfg) {
+  const N = combo.length;
+  let M = 1;
+  const separations = [];
+  for (let i = 0; i < N - 1; i++) {
+    const f1 = combo[i].fmm;
+    const f2 = combo[i + 1].fmm;
+    const stageM = (Math.abs(f1) < 1e-9 || Math.abs(f2) < 1e-9) ? 1 : (f1 / f2);
+    M *= stageM;
+    separations.push(Math.abs(f1) + Math.abs(f2));
+  }
+  const Mabs = Math.abs(M);
+  const totalLength = separations.reduce((a, b) => a + b, 0);
+  const minD = combo.reduce((m, l) => Math.min(m, l.Dmm), Infinity);
+  const maxD = combo.reduce((m, l) => Math.max(m, l.Dmm), 0);
+  const odFits = maxD <= cfg.maxOdMm;
+  const caPass = minD >= cfg.reqCaAllowed;
+  const lengthLimit = cfg.maxLengthMm > 0 ? cfg.maxLengthMm : 0;
+  const lengthPass = lengthLimit === 0 ? true : totalLength <= lengthLimit;
+  const caMargin = minD - cfg.reqCaAllowed;
+  const lenMargin = lengthLimit === 0 ? 0 : (lengthLimit - totalLength);
+  const prices = combo.map(l => (Number.isFinite(l.priceUsd) ? l.priceUsd : null));
+  const totalCostUsd = prices.every(p => Number.isFinite(p))
+    ? prices.reduce((a, b) => a + b, 0)
+    : null;
+  let status = 'PASS';
+  if (!odFits || !caPass || !lengthPass) status = 'WARN';
+  let score = 0;
+  if (!odFits) score -= 100000 + (maxD - cfg.maxOdMm) * 500;
+  if (!caPass) score -= 100000 + Math.abs(caMargin) * 500;
+  if (!lengthPass) score -= 50000 + Math.abs(lenMargin) * 50;
+  score += Math.log10(1 + Mabs) * 10000;
+  score += 5000 / (1 + totalLength);
+  score += Math.max(0, caMargin) * 50;
+  score += (5 - N) * 5;
+  if (Number.isFinite(totalCostUsd)) score -= totalCostUsd * 5;
+  return {
+    N,
+    elements: combo.map(l => ({
+      name: l.name,
+      diameterMm: l.Dmm,
+      focalMm: l.fmm,
+      priceUsd: Number.isFinite(l.priceUsd) ? l.priceUsd : null,
+      catalogueDefaults: l.catalogueDefaults || null
+    })),
+    totalCostUsd,
+    magnificationProxy: Mabs,
+    magnificationSignedProxy: M,
+    suggestedSeparationsMm: separations,
+    totalLengthMmProxy: totalLength,
+    minDiameterMm: minD,
+    maxDiameterMm: maxD,
+    caPass,
+    odFits,
+    lengthPass,
+    caMarginMm: caMargin,
+    status,
+    score
+  };
+}
+/* ---------- Search ---------- */
+function topPairsExact(lenses, cfg) {
+  const best = [];
+  for (let i = 0; i < lenses.length; i++) {
+    for (let j = 0; j < lenses.length; j++) {
+      if (!cfg.allowRepeat && i === j) continue;
+      best.push(computeCombo([lenses[i], lenses[j]], cfg));
+    }
+  }
+  best.sort((a, b) => b.score - a.score);
+  return best.slice(0, cfg.topK);
+}
+function topCombosBeam(lenses, N, cfg, beamWidth) {
+  const allowRepeat = cfg.allowRepeat;
+  let beam = lenses.map((l, idx) => ({
+    seq: [l],
+    used: allowRepeat ? null : new Set([idx]),
+    approx: 0
+  }));
+  beam.sort((a, b) => (Math.abs(b.seq[0].fmm) * b.seq[0].Dmm) - (Math.abs(a.seq[0].fmm) * a.seq[0].Dmm));
+  beam = beam.slice(0, beamWidth);
+  for (let depth = 1; depth < N; depth++) {
+    const next = [];
+    for (const node of beam) {
+      const last = node.seq[node.seq.length - 1];
+      for (let i = 0; i < lenses.length; i++) {
+        if (!allowRepeat && node.used && node.used.has(i)) continue;
+        const cand = lenses[i];
+        const stageMabs = Math.abs(last.fmm / cand.fmm);
+        const stageLen = Math.abs(last.fmm) + Math.abs(cand.fmm);
+        let approx = node.approx
+          + Math.log10(1 + stageMabs) * 10000
+          + 5000 / (1 + stageLen);
+        if (Number.isFinite(cand.priceUsd)) approx -= cand.priceUsd * 0.5;
+        const used = allowRepeat ? null : new Set(node.used);
+        if (used) used.add(i);
+        next.push({ seq: [...node.seq, cand], used, approx });
+      }
+    }
+    next.sort((a, b) => b.approx - a.approx);
+    beam = next.slice(0, beamWidth);
+  }
+  const evaluated = beam.map(n => computeCombo(n.seq, cfg));
+  evaluated.sort((a, b) => b.score - a.score);
+  const out = [];
+  const seen = new Set();
+  for (const r of evaluated) {
+    const key = r.elements.map(e => `${e.diameterMm}|${e.focalMm}`).slice().sort().join(',');
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(r);
+    if (out.length >= cfg.topK) break;
+  }
+  return out;
+}
+/* ---------- Sorting helpers ---------- */
+function getSortableValue(row, key) {
+  switch (key) {
+    case 'status': return row.status;
+    case 'magnification': return row.magnificationProxy;
+    case 'length': return row.totalLengthMmProxy;
+    case 'cost': return Number.isFinite(row.totalCostUsd) ? row.totalCostUsd : Infinity;
+    case 'minD': return row.minDiameterMm;
+    case 'maxD': return row.maxDiameterMm;
+    case 'caPass': return row.caPass ? 1 : 0;
+    case 'odFits': return row.odFits ? 1 : 0;
+    case 'score': return row.score;
+    default: return 0;
+  }
+}
+function sortResultsForN(N, results) {
+  const st = sortStateByN.get(N);
+  if (!st || !st.key) return results;
+  const dir = st.dir === 'asc' ? 1 : -1;
+  return [...results].sort((a, b) => {
+    const va = getSortableValue(a, st.key);
+    const vb = getSortableValue(b, st.key);
+    if (typeof va === 'string' || typeof vb === 'string') {
+      return dir * String(va).localeCompare(String(vb));
+    }
+    if (va === vb) return 0;
+    return dir * (va < vb ? -1 : 1);
+  });
+}
+/* ---------- Rays proxy affected by overrides ---------- */
+function effectiveFocalFromOverride(nominalF, ov) {
+  const shape = shapeById(ov.shapeId);
+  const mat = materialById(ov.materialId);
+  const n = ov.materialId === 'custom' ? clamp(Number(ov.customN), 1.01, 6.0) : mat.n;
+  if (ov.useLensmaker) {
+    const R1 = Number(ov.R1Mm);
+    const R2 = Number(ov.R2Mm);
+    if (Number.isFinite(R1) && Number.isFinite(R2) && Math.abs(R1) > 1e-6 && Math.abs(R2) > 1e-6) {
+      const r1 = ov.flip ? R2 : R1;
+      const r2 = ov.flip ? R1 : R2;
+      const invF = (n - 1) * ((1 / r1) - (1 / r2));
+      if (Math.abs(invF) > 1e-9) {
+        const fLm = 1 / invF;
+        return Math.sign(shape.powerSign) * Math.abs(fLm);
+      }
+    }
+  }
+  const te = clamp(Number(ov.edgeThicknessMm), 0.1, 30);
+  const thicknessFactor = 1 + (te - 2) * 0.01;
+  const nFactor = 2.4 / n;
+  const f = Math.abs(nominalF) * shape.powerFactor * thicknessFactor * nFactor;
+  return shape.powerSign * f;
+}
+function traceThinLensRays({ lenses, rayCount = 11, yMax = 6, xStart = -40, xEndPad = 80 }) {
+  const rays = [];
+  const colors = ['#7aa7ff', '#21c07a', '#f7b500', '#ff4d4d'];
+  for (let i = 0; i < rayCount; i++) {
+    const t = rayCount === 1 ? 0.5 : i / (rayCount - 1);
+    const y0 = (t * 2 - 1) * yMax;
+    let x = xStart;
+    let y = y0;
+    let slope = 0;
+    const pts = [{ x, y }];
+    let clipped = false;
+    for (const L of lenses) {
+      const dx = L.x - x;
+      y = y + slope * dx;
+      x = L.x;
+      pts.push({ x, y });
+      if (Math.abs(y) > L.apertureRadius) {
+        clipped = true;
+        break;
+      }
+      slope = slope - (y / L.fEff);
+    }
+    const xEnd = (lenses.length ? lenses[lenses.length - 1].x : 0) + xEndPad;
+    if (!clipped) {
+      const dx2 = xEnd - x;
+      y = y + slope * dx2;
+      x = xEnd;
+      pts.push({ x, y });
+    }
+    rays.push({ points: pts, color: colors[i % colors.length], thickness: 1.5, clipped });
+  }
+  return rays;
+}
+function mmToFixed(n) {
+  if (!Number.isFinite(n)) return '—';
+  if (Math.abs(n) >= 100) return n.toFixed(1);
+  if (Math.abs(n) >= 10) return n.toFixed(2);
+  return n.toFixed(3);
+}
+function drawBlueprintOverlay(canvas, model, blueprint) {
+  const ctx = canvas.getContext('2d');
+  const w = canvas.width;
+  const h = canvas.height;
+  const { xmin, xmax, ymin, ymax } = model.bounds;
+  const padX = (xmax - xmin) * 0.08 || 10;
+  const padY = (ymax - ymin) * 0.15 || 10;
+  const sxmin = xmin - padX;
+  const sxmax = xmax + padX;
+  const symin = ymin - padY;
+  const symax = ymax + padY;
+  const scaleX = w / (sxmax - sxmin);
+  const scaleY = h / (symax - symin);
+  const scale = Math.min(scaleX, scaleY);
+  const cx = (w - (sxmax - sxmin) * scale) * 0.5;
+  const cy = (h - (symax - symin) * scale) * 0.5;
+  function toPx(x, y) {
+    const px = cx + (x - sxmin) * scale;
+    const py = cy + (symax - y) * scale;
+    return [px, py];
+  }
+  const dimY = symin + (symax - symin) * 0.10;
+  const tick = (symax - symin) * 0.02;
+  ctx.save();
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = 'rgba(167,180,198,0.55)';
+  ctx.fillStyle = 'rgba(232,238,247,0.85)';
+  ctx.font = `${Math.floor(12 * (window.devicePixelRatio || 1))}px ui-monospace, Menlo, Consolas, monospace`;
+  for (const d of blueprint.dims) {
+    const [x1, y1] = toPx(d.x1, dimY);
+    const [x2, y2] = toPx(d.x2, dimY);
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+    const [tx1a, ty1a] = toPx(d.x1, dimY - tick);
+    const [tx1b, ty1b] = toPx(d.x1, dimY + tick);
+    const [tx2a, ty2a] = toPx(d.x2, dimY - tick);
+    const [tx2b, ty2b] = toPx(d.x2, dimY + tick);
+    ctx.beginPath();
+    ctx.moveTo(tx1a, ty1a);
+    ctx.lineTo(tx1b, ty1b);
+    ctx.moveTo(tx2a, ty2a);
+    ctx.lineTo(tx2b, ty2b);
+    ctx.stroke();
+    const label = d.label;
+    ctx.fillText(label, (x1 + x2) * 0.5 - ctx.measureText(label).width * 0.5, y1 - 6);
+  }
+  ctx.strokeStyle = 'rgba(122,167,255,0.65)';
+  ctx.fillStyle = 'rgba(122,167,255,0.10)';
+  for (const L of blueprint.lenses) {
+    const halfD = L.D / 2;
+    const te = L.edgeThicknessMm;
+    const xLeft = L.x - te * 0.5;
+    const xRight = L.x + te * 0.5;
+    const [p1x, p1y] = toPx(xLeft, +halfD);
+    const [p2x, p2y] = toPx(xRight, -halfD);
+    const left = Math.min(p1x, p2x);
+    const right = Math.max(p1x, p2x);
+    const top = Math.min(p1y, p2y);
+    const bottom = Math.max(p1y, p2y);
+    const r = Math.min(8 * (window.devicePixelRatio || 1), (right - left) / 2, (bottom - top) / 6);
+    ctx.beginPath();
+    ctx.moveTo(left + r, top);
+    ctx.lineTo(right - r, top);
+    ctx.quadraticCurveTo(right, top, right, top + r);
+    ctx.lineTo(right, bottom - r);
+    ctx.quadraticCurveTo(right, bottom, right - r, bottom);
+    ctx.lineTo(left + r, bottom);
+    ctx.quadraticCurveTo(left, bottom, left, bottom - r);
+    ctx.lineTo(left, top + r);
+    ctx.quadraticCurveTo(left, top, left + r, top);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(232,238,247,0.85)';
+    const [lx, ly] = toPx(L.x, halfD + (symax - symin) * 0.03);
+    const label = `x=${mmToFixed(L.x)}mm`;
+    ctx.fillText(label, lx - ctx.measureText(label).width * 0.5, ly);
+    ctx.fillStyle = 'rgba(122,167,255,0.10)';
+  }
+  ctx.restore();
+}
+function buildLensLayoutFromCombo(combo) {
+  const elsArr = combo.elements;
+  const seps = combo.suggestedSeparationsMm || [];
+  const lenses = [];
+  let x = 0;
+  for (let i = 0; i < elsArr.length; i++) {
+    const e = elsArr[i];
+    const ov = getOverride(e);
+    lenses.push({
+      x,
+      D: e.diameterMm,
+      apertureRadius: e.diameterMm / 2,
+      fEff: effectiveFocalFromOverride(e.focalMm, ov),
+      edgeThicknessMm: clamp(Number(ov.edgeThicknessMm), 0.1, 30)
+    });
+    if (i < seps.length) x += seps[i];
+  }
+  return lenses;
+}
+function openRaysModalForCombo(combo, title) {
+  state.activeCombo = combo;
+  els.raysTitle.textContent = title;
+  els.raysModal.setAttribute('aria-hidden', 'false');
+  const lenses = buildLensLayoutFromCombo(combo);
+  const yMax = Math.min(12, Math.max(3, lenses.reduce((m, L) => Math.max(m, L.apertureRadius), 0) * 0.8));
+  const rays = traceThinLensRays({ lenses, rayCount: 11, yMax });
+  const planes = lenses.map(L => ({ x: L.x, color: 'rgba(122,167,255,0.18)', label: '' }));
+  const bounds = computeBoundsFromRays(rays);
+  bounds.ymin = Math.min(bounds.ymin, -yMax * 1.25);
+  bounds.ymax = Math.max(bounds.ymax, +yMax * 1.25);
+  const model = { rays, planes, bounds };
+  const cssWidth = els.raysCanvas.getBoundingClientRect().width || 980;
+  const ratio = window.devicePixelRatio || 1;
+  els.raysCanvas.width = Math.floor(cssWidth * ratio);
+  els.raysCanvas.height = Math.floor(420 * ratio);
+  drawRayDiagram(els.raysCanvas, model);
+  const dims = [];
+  for (let i = 0; i < lenses.length - 1; i++) {
+    dims.push({ x1: lenses[i].x, x2: lenses[i + 1].x, label: `${mmToFixed(lenses[i + 1].x - lenses[i].x)} mm` });
+  }
+  drawBlueprintOverlay(els.raysCanvas, model, { lenses, dims });
+  renderOverridesUI(combo);
+}
+/* ---------- Shape preview + overrides UI ---------- */
+function renderShapeSvg(shapeId) {
+  const s = shapeById(shapeId).id;
+  const stroke = '#7aa7ff';
+  const fill = 'rgba(122,167,255,0.18)';
+  let path = '';
+  if (s === 'pcx') path = 'M6,2 L20,2 Q34,11 20,20 L6,20 Z';
+  else if (s === 'bcx') path = 'M10,2 Q2,11 10,20 L30,20 Q38,11 30,2 Z';
+  else if (s === 'pcv') path = 'M6,2 L26,2 Q14,11 26,20 L6,20 Z';
+  else if (s === 'bcv') path = 'M10,2 Q18,11 10,20 L30,20 Q22,11 30,2 Z';
+  else if (s === 'meniscus_pos') path = 'M10,2 Q2,11 10,20 L28,20 Q18,11 28,2 Z';
+  else if (s === 'meniscus_neg') path = 'M10,2 Q18,11 10,20 L28,20 Q38,11 28,2 Z';
+  else path = 'M6,2 L34,2 L34,20 L6,20 Z';
+  return `
+    <svg class="shapeSvg" viewBox="0 0 40 22" xmlns="http://www.w3.org/2000/svg">
+      <path d="${path}" fill="${fill}" stroke="${stroke}" stroke-width="1.2"/>
+      <line x1="1" y1="11" x2="39" y2="11" stroke="rgba(167,180,198,0.25)" stroke-width="1"/>
+    </svg>
+  `;
+}
+function renderOverridesUI(combo) {
+  const elements = combo.elements;
+  els.lensOverrides.innerHTML = elements.map((e, idx) => {
+    const ov = getOverride(e);
+    const shapeChips = SHAPES.map(s => {
+      const active = s.id === ov.shapeId ? 'shapeChip--active' : '';
+      return `
+        <div class="shapeChip ${active}" data-ov-shape="${escapeHtml(s.id)}" data-ov-idx="${idx}">
+          ${renderShapeSvg(s.id)}
+          <div class="shapeName">${escapeHtml(s.name)}</div>
+        </div>
+      `;
+    }).join('');
+    return `
+      <div class="ovItem">
+        <div class="ovTitle">
+          L${idx + 1}: ${escapeHtml(e.name)} (D=${e.diameterMm}mm, f=${e.focalMm}mm)
+        </div>
+        <div class="ovGrid">
+          <label>
+            <span style="font-size:12px;color:var(--muted);">Material</span>
+            <select data-ov-mat="${idx}">
+              ${MATERIALS.map(m => `<option value="${escapeHtml(m.id)}" ${m.id === ov.materialId ? 'selected' : ''}>${escapeHtml(m.name)}</option>`).join('')}
+            </select>
+            <small>n affects proxy power scaling.</small>
+          </label>
+          <label>
+            <span style="font-size:12px;color:var(--muted);">Custom n</span>
+            <input data-ov-n="${idx}" type="number" step="0.01" min="1.01" max="6" value="${escapeHtml(ov.customN)}" ${ov.materialId === 'custom' ? '' : 'disabled'} />
+            <small>Used only when material = Custom.</small>
+          </label>
+          <label>
+            <span style="font-size:12px;color:var(--muted);">Edge thickness te (mm)</span>
+            <input data-ov-te="${idx}" type="number" step="0.1" min="0.1" max="30" value="${escapeHtml(ov.edgeThicknessMm)}" />
+            <small>Blueprint thickness + small power shift.</small>
+          </label>
+          <label>
+            <span style="font-size:12px;color:var(--muted);">Flip lens</span>
+            <select data-ov-flip="${idx}">
+              <option value="0" ${ov.flip ? '' : 'selected'}>No</option>
+              <option value="1" ${ov.flip ? 'selected' : ''}>Yes</option>
+            </select>
+            <small>Swaps “front/back” for lensmaker.</small>
+          </label>
+          <label>
+            <span style="font-size:12px;color:var(--muted);">Use lensmaker (R1/R2)</span>
+            <select data-ov-lm="${idx}">
+              <option value="0" ${ov.useLensmaker ? '' : 'selected'}>Off</option>
+              <option value="1" ${ov.useLensmaker ? 'selected' : ''}>On</option>
+            </select>
+            <small>Compute f from R1/R2,n (thin-lens).</small>
+          </label>
+          <label>
+            <span style="font-size:12px;color:var(--muted);">R1 (mm)</span>
+            <input data-ov-r1="${idx}" type="number" step="0.1" value="${escapeHtml(ov.R1Mm)}" ${ov.useLensmaker ? '' : 'disabled'} />
+            <small>Front radius (proxy).</small>
+          </label>
+          <label>
+            <span style="font-size:12px;color:var(--muted);">R2 (mm)</span>
+            <input data-ov-r2="${idx}" type="number" step="0.1" value="${escapeHtml(ov.R2Mm)}" ${ov.useLensmaker ? '' : 'disabled'} />
+            <small>Back radius (proxy).</small>
+          </label>
+          <label>
+            <span style="font-size:12px;color:var(--muted);">Effective f used (proxy)</span>
+            <input type="text" value="${escapeHtml(effectiveFocalFromOverride(e.focalMm, ov).toFixed(2))} mm" disabled />
+            <small>Used for ray bends.</small>
+          </label>
+        </div>
+        <div class="shapeRow">
+          ${shapeChips}
+        </div>
+      </div>
+    `;
+  }).join('');
+  // wire events
+  els.lensOverrides.querySelectorAll('select[data-ov-mat]').forEach(sel => {
+    sel.addEventListener('change', () => {
+      const idx = Number(sel.getAttribute('data-ov-mat'));
+      const e = elements[idx];
+      setOverride(e, { materialId: sel.value });
+      renderOverridesUI(combo);
+      openRaysModalForCombo(combo, els.raysTitle.textContent);
+    });
+  });
+  els.lensOverrides.querySelectorAll('input[data-ov-n]').forEach(inp => {
+    inp.addEventListener('input', () => {
+      const idx = Number(inp.getAttribute('data-ov-n'));
+      const e = elements[idx];
+      setOverride(e, { customN: Number(inp.value) });
+      openRaysModalForCombo(combo, els.raysTitle.textContent);
+    });
+  });
+  els.lensOverrides.querySelectorAll('input[data-ov-te]').forEach(inp => {
+    inp.addEventListener('input', () => {
+      const idx = Number(inp.getAttribute('data-ov-te'));
+      const e = elements[idx];
+      setOverride(e, { edgeThicknessMm: Number(inp.value) });
+      openRaysModalForCombo(combo, els.raysTitle.textContent);
+    });
+  });
+  els.lensOverrides.querySelectorAll('select[data-ov-flip]').forEach(sel => {
+    sel.addEventListener('change', () => {
+      const idx = Number(sel.getAttribute('data-ov-flip'));
+      const e = elements[idx];
+      setOverride(e, { flip: sel.value === '1' });
+      openRaysModalForCombo(combo, els.raysTitle.textContent);
+    });
+  });
+  els.lensOverrides.querySelectorAll('select[data-ov-lm]').forEach(sel => {
+    sel.addEventListener('change', () => {
+      const idx = Number(sel.getAttribute('data-ov-lm'));
+      const e = elements[idx];
+      setOverride(e, { useLensmaker: sel.value === '1' });
+      renderOverridesUI(combo);
+      openRaysModalForCombo(combo, els.raysTitle.textContent);
+    });
+  });
+  els.lensOverrides.querySelectorAll('input[data-ov-r1]').forEach(inp => {
+    inp.addEventListener('input', () => {
+      const idx = Number(inp.getAttribute('data-ov-r1'));
+      const e = elements[idx];
+      setOverride(e, { R1Mm: Number(inp.value) });
+      openRaysModalForCombo(combo, els.raysTitle.textContent);
+    });
+  });
+  els.lensOverrides.querySelectorAll('input[data-ov-r2]').forEach(inp => {
+    inp.addEventListener('input', () => {
+      const idx = Number(inp.getAttribute('data-ov-r2'));
+      const e = elements[idx];
+      setOverride(e, { R2Mm: Number(inp.value) });
+      openRaysModalForCombo(combo, els.raysTitle.textContent);
+    });
+  });
+  els.lensOverrides.querySelectorAll('[data-ov-shape]').forEach(chip => {
+    chip.addEventListener('click', () => {
+      const idx = Number(chip.getAttribute('data-ov-idx'));
+      const shapeId = String(chip.getAttribute('data-ov-shape'));
+      const e = elements[idx];
+      setOverride(e, { shapeId });
+      renderOverridesUI(combo);
+      openRaysModalForCombo(combo, els.raysTitle.textContent);
+    });
+  });
+}
+/* ---------- UI rendering ---------- */
+function renderOutputs(model) {
+  const rows = [];
+  rows.push({ k: 'Stock focal length f₀', v: `${model.f0.toFixed(2)} mm` });
+  rows.push({ k: 'Field half-angle', v: `${model.halfAngleDeg.toFixed(2)}°` });
+  rows.push({ k: 'Spacing to stock lens (proxy)', v: `${model.spacingMm.toFixed(2)} mm` });
+  rows.push({ k: 'Max acceptable vignette loss', v: `${model.maxVignettePct.toFixed(0)}%` });
+  rows.push({ k: 'Required CA (0% vignette proxy)', v: `${model.requiredCaNoClip.toFixed(2)} mm` });
+  rows.push({ k: 'Required CA (with tolerance proxy)', v: `${model.requiredCaAllowed.toFixed(2)} mm` });
+  rows.push({ k: 'Max OD you can fit', v: `${model.maxOdMm.toFixed(2)} mm` });
+  rows.push({ k: 'Max total combo length', v: model.maxLengthMm > 0 ? `${model.maxLengthMm.toFixed(0)} mm` : 'disabled' });
+  rows.push({ k: 'Catalogue lenses parsed', v: `${model.catalogueOk}/${model.catalogueTotal}` });
+  els.outputs.innerHTML = `
+    <table class="outTable"><tbody>
+      ${rows.map(r => `<tr><td class="k">${escapeHtml(r.k)}</td><td class="v">${escapeHtml(r.v)}</td></tr>`).join('')}
+    </tbody></table>
+  `;
+}
+function renderComboResults(containerEl, model) {
+  function badge(status) {
+    const cls = status === 'PASS' ? 'rankBadge rankBadge--pass' : 'rankBadge rankBadge--warn';
+    return `<span class="${cls}">${escapeHtml(status)}</span>`;
+  }
+  function costText(c) {
+    return Number.isFinite(c) ? `$${c.toFixed(2)}` : '—';
+  }
+  function sepToText(res) {
+    const s = res.suggestedSeparationsMm || [];
+    if (!s.length) return '—';
+    return s.map((d, i) => `d${i + 1}≈${d.toFixed(1)}mm`).join(', ');
+  }
+  function comboToText(res) {
+    return res.elements.map(l => `${l.name} (D=${l.diameterMm}, f=${l.focalMm})`).join(' → ');
+  }
+  function th(label, N, key) {
+    const st = sortStateByN.get(N);
+    const active = st && st.key === key;
+    const arrow = active ? (st.dir === 'asc' ? ' ▲' : ' ▼') : '';
+    return `<th data-n="${N}" data-key="${escapeHtml(key)}" style="cursor:pointer;">${escapeHtml(label)}${arrow}</th>`;
+  }
+  const sections = model.blocks.map(block => {
+    const { N } = block;
+    const results = sortResultsForN(N, block.results);
+    if (!results.length) {
+      return `<div style="margin-bottom:14px;"><div class="guardrails__hint">No results for N=${N}.</div></div>`;
+    }
+    return `
+      <div style="margin-bottom:14px;">
+        <div style="color:var(--muted); font-size:12px; margin:2px 0 8px 0;">Top N=${N}</div>
+        <table class="rankTable">
+          <thead>
+            <tr>
+              ${th('Status', N, 'status')}
+              ${th('Magnification', N, 'magnification')}
+              ${th('Total length', N, 'length')}
+              ${th('Total cost', N, 'cost')}
+              <th>Suggested separations</th>
+              ${th('Min D', N, 'minD')}
+              ${th('Max D', N, 'maxD')}
+              ${th('CA pass', N, 'caPass')}
+              ${th('OD fit', N, 'odFits')}
+              ${th('Score', N, 'score')}
+              <th>Combo</th>
+              <th>Rays</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${results.map((r, idx) => `
+              <tr>
+                <td>${badge(r.status)}</td>
+                <td>${escapeHtml(r.magnificationProxy.toFixed(3))}×</td>
+                <td>${escapeHtml(r.totalLengthMmProxy.toFixed(1))} mm</td>
+                <td>${escapeHtml(costText(r.totalCostUsd))}</td>
+                <td>${escapeHtml(sepToText(r))}</td>
+                <td>${escapeHtml(r.minDiameterMm.toFixed(2))} mm</td>
+                <td>${escapeHtml(r.maxDiameterMm.toFixed(2))} mm</td>
+                <td>${escapeHtml(r.caPass ? 'YES' : 'NO')}</td>
+                <td>${escapeHtml(r.odFits ? 'YES' : 'NO')}</td>
+                <td>${escapeHtml(Math.round(r.score).toString())}</td>
+                <td style="max-width:520px;">${escapeHtml(comboToText(r))}</td>
+                <td><button class="btn" data-see-rays="1" data-n="${N}" data-i="${idx}">See rays</button></td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+    `;
+  });
+  containerEl.innerHTML = sections.join('');
+  containerEl.querySelectorAll('th[data-n][data-key]').forEach(thEl => {
+    thEl.addEventListener('click', () => {
+      const N = Number(thEl.getAttribute('data-n'));
+      const key = String(thEl.getAttribute('data-key'));
+      const prev = sortStateByN.get(N);
+      if (prev && prev.key === key) sortStateByN.set(N, { key, dir: prev.dir === 'asc' ? 'desc' : 'asc' });
+      else {
+        const defaultDir = (key === 'cost' || key === 'length' || key === 'status') ? 'asc' : 'desc';
+        sortStateByN.set(N, { key, dir: defaultDir });
+      }
+      renderComboResults(containerEl, model);
+    });
+  });
+  containerEl.querySelectorAll('button[data-see-rays="1"]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const N = Number(btn.getAttribute('data-n'));
+      const i = Number(btn.getAttribute('data-i'));
+      const block = model.blocks.find(b => b.N === N);
+      if (!block) return;
+      const resultsSorted = sortResultsForN(N, block.results);
+      const combo = resultsSorted[i];
+      if (!combo) return;
+      openRaysModalForCombo(combo, `Blueprint + rays: N=${N} • M≈${combo.magnificationProxy.toFixed(3)}×`);
+    });
+  });
+}
+function buildExportJson(model) {
+  return {
+    meta: { model: 'catalogue-optimiser-proxy', generatedAtIso: new Date().toISOString() },
+    inputs: {
+      stockFocalMm: model.f0,
+      fieldHalfAngleDeg: model.halfAngleDeg,
+      spacingToStockMmProxy: model.spacingMm,
+      maxVignettePct: model.maxVignettePct,
+      requiredCaNoClipMmProxy: model.requiredCaNoClip,
+      requiredCaAllowedMmProxy: model.requiredCaAllowed,
+      maxOdMm: model.maxOdMm,
+      maxLengthMm: model.maxLengthMm
+    },
+    pricing: { diameterPriceUsd: Object.fromEntries([...DIAMETER_PRICE_USD.entries()].map(([k, v]) => [String(k), v])) },
+    results: model.blocks.map(b => ({ N: b.N, top: b.results }))
+  };
+}
+/* ---------- Download helpers ---------- */
+function downloadBlob(filename, content, mime) {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 250);
+}
+function buildCsvFromItems(items) {
+  const header = [
+    'name','diameterMm','focalMm','mat','shape','flip','teMm','coating','useLensmaker','R1Mm','R2Mm','customN','note'
+  ].join(',');
+  function csvEscape(v) {
+    const s = String(v ?? '');
+    if (s.includes('"') || s.includes(',') || s.includes('\n') || s.includes('\r')) {
+      return '"' + s.replaceAll('"', '""') + '"';
+    }
+    return s;
+  }
+  function row(it) {
+    return [
+      it.name ?? '',
+      it.diameterMm ?? '',
+      it.focalMm ?? '',
+      it.mat ?? '',
+      it.shape ?? '',
+      it.flip ? 1 : 0,
+      it.teMm ?? '',
+      it.coating ?? '',
+      it.useLensmaker ? 1 : 0,
+      it.R1Mm ?? '',
+      it.R2Mm ?? '',
+      it.customN ?? '',
+      it.note ?? ''
+    ].map(csvEscape).join(',');
+  }
+  return [header, ...items.map(row)].join('\n') + '\n';
+}
+/* ---------- Save/Load API ---------- */
+async function loadFromServer() {
+  els.serverStatus.textContent = 'Loading...';
+  const res = await fetch('/api/catalogue');
+  const j = await res.json();
+  if (!j.ok) {
+    els.serverStatus.textContent = `Load failed: ${j.error || 'unknown error'}`;
+    return;
+  }
+  if (!j.exists || !j.payload) {
+    els.serverStatus.textContent = 'No saved catalogue on server yet.';
+    return;
+  }
+  if (typeof j.payload.catalogueText === 'string') {
+    els.catalogueText.value = j.payload.catalogueText;
+  } else if (Array.isArray(j.payload.items)) {
+    // rebuild text from items
+    els.catalogueText.value = j.payload.items.map(it => {
+      const tokens = [];
+      if (it.mat) tokens.push(`mat=${it.mat}`);
+      if (it.shape) tokens.push(`shape=${it.shape}`);
+      if (it.flip) tokens.push(`flip=1`);
+      if (Number.isFinite(it.teMm)) tokens.push(`te=${it.teMm}`);
+      if (it.coating) tokens.push(`coat=${it.coating}`);
+      if (it.useLensmaker) tokens.push(`lensmaker=1`);
+      if (Number.isFinite(it.R1Mm)) tokens.push(`r1=${it.R1Mm}`);
+      if (Number.isFinite(it.R2Mm)) tokens.push(`r2=${it.R2Mm}`);
+      if (Number.isFinite(it.customN)) tokens.push(`n=${it.customN}`);
+      if (it.note) tokens.push(`note=${String(it.note).replaceAll(',', ';')}`);
+      return `${it.name}, ${it.diameterMm}, ${it.focalMm}${tokens.length ? ', ' + tokens.join(', ') : ''}`;
+    }).join('\n') + '\n';
+  }
+
+  // Optional: load overrides map from server into localStorage (and our in-memory map)
+  if (j.payload && j.payload.overrides && typeof j.payload.overrides === 'object') {
+    try {
+      userOverrides.clear();
+      for (const [k, v] of Object.entries(j.payload.overrides)) {
+        userOverrides.set(k, v);
+      }
+      saveOverridesToStorage(userOverrides);
+    } catch {
+      // ignore
+    }
+  }
+
+  els.serverStatus.textContent = `Loaded. savedAt=${j.savedAtIso || 'unknown'}`;
+  computeAndRender();
+}
+function catalogueTextToItems(text) {
+  // Parse using our own parser; then convert into canonical objects.
+  const parsed = parseCatalogue(text);
+  const ok = parsed.filter(x => x.ok);
+  return ok.map(x => {
+    const cd = x.catalogueDefaults || {};
+    return {
+      name: x.name,
+      diameterMm: x.Dmm,
+      focalMm: x.fmm,
+      mat: cd.materialId || null,
+      shape: cd.shapeId || null,
+      flip: !!cd.flip,
+      teMm: Number.isFinite(cd.edgeThicknessMm) ? cd.edgeThicknessMm : null,
+      coating: cd.coating || null,
+      useLensmaker: !!cd.useLensmaker,
+      R1Mm: Number.isFinite(cd.R1Mm) ? cd.R1Mm : null,
+      R2Mm: Number.isFinite(cd.R2Mm) ? cd.R2Mm : null,
+      customN: Number.isFinite(cd.customN) ? cd.customN : null,
+      note: null
+    };
+  });
+}
+async function saveToServer() {
+  els.serverStatus.textContent = 'Saving...';
+  const password = String(els.savePassword.value || '');
+
+  const includeOv = !!(els.includeOverrides && els.includeOverrides.checked);
+  const payload = {
+    catalogueText: String(els.catalogueText.value || ''),
+    items: catalogueTextToItems(String(els.catalogueText.value || '')),
+    overrides: includeOv ? Object.fromEntries(userOverrides.entries()) : null
+  };
+
+  const res = await fetch('/api/catalogue', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ password, payload })
+  });
+  const j = await res.json();
+  if (!j.ok) {
+    els.serverStatus.textContent = `Save failed: ${j.error || 'unknown error'}`;
+    return;
+  }
+  els.serverStatus.textContent = `Saved. savedAt=${j.savedAtIso} (${j.files.json}, ${j.files.csv})`;
+}
+/* ---------- Builder ---------- */
+function buildCatalogueLineFromBuilder() {
+  const warnings = [];
+  const name = String(els.bName.value || '').trim() || '(unnamed lens)';
+  const mat = String(els.bMat.value || '').trim();
+  const D = Number(els.bD.value);
+  const f = Number(els.bF.value);
+  const shape = String(els.bShape.value || '').trim();
+  const flip = String(els.bFlip.value || '0') === '1';
+  const te = Number(els.bTe.value);
+  const coat = String(els.bCoat.value || '').trim();
+  const n = Number(els.bN.value);
+  const notes = String(els.bNotes.value || '').trim();
+  if (!Number.isFinite(D) || D <= 0) warnings.push('Missing/invalid diameter. You must measure/confirm it.');
+  if (!Number.isFinite(f) || f === 0) warnings.push('Missing/invalid focal length. You must measure/confirm it.');
+  if (!mat) warnings.push('Material not specified. Safe default: leave unknown.');
+  if (!shape) warnings.push('Shape not specified. Safe default: leave unknown.');
+  if (!Number.isFinite(te)) warnings.push('Edge thickness not specified. Safe default: omit te (or assume 2.0mm for drawing).');
+  if (mat === 'custom' && !Number.isFinite(n)) warnings.push('Material is custom but n is not set.');
+  const tokens = [];
+  if (mat) tokens.push(`mat=${mat}`);
+  if (shape) tokens.push(`shape=${shape}`);
+  if (flip) tokens.push(`flip=1`);
+  if (Number.isFinite(te)) tokens.push(`te=${te}`);
+  if (coat) tokens.push(`coat=${coat.replaceAll(',', ';')}`);
+  if (mat === 'custom' && Number.isFinite(n)) tokens.push(`n=${n}`);
+  if (notes) tokens.push(`note=${notes.replaceAll(',', ';')}`);
+  const line = `${name}, ${Number.isFinite(D) ? D : ''}, ${Number.isFinite(f) ? f : ''}${tokens.length ? ', ' + tokens.join(', ') : ''}`.trim();
+  els.builderWarnings.innerHTML = warnings.length
+    ? `<strong>Warnings:</strong><br/>${warnings.map(w => escapeHtml(w)).join('<br/>')}`
+    : 'No warnings.';
+  els.builtLine.value = line;
+  return line;
+}
+/* ---------- Modal wiring ---------- */
+function openModal(modalEl) {
+  modalEl.setAttribute('aria-hidden', 'false');
+}
+function closeModal(modalEl) {
+  modalEl.setAttribute('aria-hidden', 'true');
+}
+function closeRaysModal() {
+  els.raysModal.setAttribute('aria-hidden', 'true');
+  state.activeCombo = null;
+}
+if (els.raysModal) {
+  els.raysModal.addEventListener('click', (e) => {
+    const t = e.target;
+    if (t && t.getAttribute && t.getAttribute('data-close') === '1') closeRaysModal();
+  });
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      if (els.raysModal.getAttribute('aria-hidden') === 'false') closeRaysModal();
+      if (els.helpModal.getAttribute('aria-hidden') === 'false') closeModal(els.helpModal);
+    }
+  });
+}
+if (els.helpModal) {
+  els.helpModal.addEventListener('click', (e) => {
+    const t = e.target;
+    if (t && t.getAttribute && t.getAttribute('data-close') === '1') closeModal(els.helpModal);
+  });
+}
+if (els.openHelpBtn) els.openHelpBtn.addEventListener('click', () => openModal(els.helpModal));
+/* ---------- Copy JSON ---------- */
+if (els.copyJsonBtn) {
+  els.copyJsonBtn.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(String(els.exportJson.value || ''));
+      els.copyJsonStatus.textContent = 'Copied.';
+      setTimeout(() => { els.copyJsonStatus.textContent = ''; }, 1200);
+    } catch {
+      els.exportJson.focus();
+      els.exportJson.select();
+      els.copyJsonStatus.textContent = 'Select + copy manually.';
+      setTimeout(() => { els.copyJsonStatus.textContent = ''; }, 1800);
+    }
+  });
+}
+/* ---------- Save/Load buttons ---------- */
+if (els.loadFromServerBtn) els.loadFromServerBtn.addEventListener('click', () => loadFromServer());
+if (els.saveToServerBtn) els.saveToServerBtn.addEventListener('click', () => saveToServer());
+/* ---------- Download buttons ---------- */
+if (els.downloadJsonBtn) {
+  els.downloadJsonBtn.addEventListener('click', () => {
+    const text = String(els.catalogueText.value || '');
+    const items = catalogueTextToItems(text);
+    const includeOv = !!(els.includeOverrides && els.includeOverrides.checked);
+    const overridesObj = includeOv ? Object.fromEntries(userOverrides.entries()) : null;
+
+    const payload = {
+      version: 1,
+      exportedAtIso: new Date().toISOString(),
+      catalogueText: text,
+      items,
+      overrides: overridesObj
+    };
+    downloadBlob('catalogue.json', JSON.stringify(payload, null, 2), 'application/json');
+  });
+}
+if (els.downloadCsvBtn) {
+  els.downloadCsvBtn.addEventListener('click', () => {
+    const text = String(els.catalogueText.value || '');
+    const items = catalogueTextToItems(text);
+    const csv = buildCsvFromItems(items);
+    downloadBlob('catalogue.csv', csv, 'text/csv');
+  });
+}
+/* ---------- Builder buttons ---------- */
+if (els.buildLineBtn) els.buildLineBtn.addEventListener('click', () => buildCatalogueLineFromBuilder());
+if (els.appendLineBtn) {
+  els.appendLineBtn.addEventListener('click', () => {
+    const line = buildCatalogueLineFromBuilder();
+    els.catalogueText.value = String(els.catalogueText.value || '').trimEnd() + '\n' + line + '\n';
+    computeAndRender();
+  });
+}
+/* ---------- Main compute ---------- */
+function computeAndRender() {
+  readInputs();
+  state.inputs.camera.factoryFocalMm = clamp(state.inputs.camera.factoryFocalMm, 1, 200);
+  state.inputs.sim.halfAngleDeg = clamp(state.inputs.sim.halfAngleDeg, 0.1, 45);
+  state.inputs.attachment.spacingMm = clamp(state.inputs.attachment.spacingMm, 0, 2000);
+  state.inputs.calculator.maxVignettePct = clamp(state.inputs.calculator.maxVignettePct, 0, 90);
+  state.inputs.calculator.maxOdMm = clamp(state.inputs.calculator.maxOdMm, 1, 5000);
+  state.inputs.calculator.maxLengthMm = clamp(state.inputs.calculator.maxLengthMm, 0, 20000);
+  state.inputs.calculator.topK = clamp(state.inputs.calculator.topK, 1, 50);
+  state.inputs.calculator.maxCatalogue = clamp(state.inputs.calculator.maxCatalogue, 10, 5000);
+  state.inputs.attachment.enable = false;
+  const { inputs, messages } = validateAndNormaliseInputs(state.inputs);
+  state.inputs = inputs;
+  const req = computeRequiredCaProxy(inputs.attachment.spacingMm, inputs.sim.halfAngleDeg, inputs.calculator.maxVignettePct);
+  const parsed = parseCatalogue(inputs.calculator.catalogueText);
+  const bad = parsed.filter(x => !x.ok);
+  let ok = parsed.filter(x => x.ok);
+  if (ok.length > inputs.calculator.maxCatalogue) ok = ok.slice(0, inputs.calculator.maxCatalogue);
+  ok = ok.filter(l => l.Dmm <= inputs.calculator.maxOdMm * 2);
+  ok.sort((a, b) => (Math.abs(b.fmm) * b.Dmm) - (Math.abs(a.fmm) * a.Dmm));
+  const calcMsgs = [];
+  if (bad.length) {
+    calcMsgs.push({
+      level: 'warning',
+      title: 'Some catalogue lines could not be parsed',
+      why: `${bad.length} line(s) were skipped.`,
+      fix: 'Use: name?, D, f, optional tokens like mat=znse, shape=pcx, te=2.'
+    });
+  }
+  renderGuardRails(els.guardRails, [...messages, ...calcMsgs]);
+  const cfg = {
+    reqCaAllowed: req.dAllowed,
+    maxOdMm: inputs.calculator.maxOdMm,
+    maxLengthMm: inputs.calculator.maxLengthMm,
+    topK: inputs.calculator.topK,
+    allowRepeat: inputs.calculator.allowRepeat
+  };
+  const blocks = [];
+  const beamWidth = ok.length <= 200 ? 250 : 180;
+  if (inputs.calculator.enableN2) blocks.push({ N: 2, results: topPairsExact(ok, cfg) });
+  if (inputs.calculator.enableN3) blocks.push({ N: 3, results: topCombosBeam(ok, 3, cfg, beamWidth) });
+  if (inputs.calculator.enableN4) blocks.push({ N: 4, results: topCombosBeam(ok, 4, cfg, Math.max(120, Math.floor(beamWidth * 0.7))) });
+  const model = {
+    f0: inputs.camera.factoryFocalMm,
+    halfAngleDeg: inputs.sim.halfAngleDeg,
+    spacingMm: inputs.attachment.spacingMm,
+    maxVignettePct: inputs.calculator.maxVignettePct,
+    requiredCaNoClip: req.dNoClip,
+    requiredCaAllowed: req.dAllowed,
+    maxOdMm: inputs.calculator.maxOdMm,
+    maxLengthMm: inputs.calculator.maxLengthMm,
+    catalogueTotal: parsed.length,
+    catalogueOk: ok.length,
+    blocks
+  };
+  renderOutputs(model);
+  renderComboResults(els.comboResults, model);
+  els.exportJson.value = JSON.stringify(buildExportJson(model), null, 2);
+  setStatus('Proxy mode');
+}
+/* ---------- Defaults: ZnSe list with tokens (comma-delimited) ---------- */
+const HARDCODED_DB_TEXT =
+`# ZnSe CO2 focus lenses (catalogue defaults)
+# name, diameter(mm), focal(mm), tokens...
+ZnSe D20 f38.1, 20, 38.1, mat=znse, te=2.0, coat=none
+ZnSe D20 f50.8, 20, 50.8, mat=znse, te=2.0, coat=none
+ZnSe D20 f63.5, 20, 63.5, mat=znse, te=2.0, coat=none
+ZnSe D20 f76.2, 20, 76.2, mat=znse, te=2.0, coat=none
+ZnSe D20 f95.2, 20, 95.2, mat=znse, te=2.0, coat=none
+ZnSe D20 f101.6, 20, 101.6, mat=znse, te=2.0, coat=none
+ZnSe D20 f127, 20, 127, mat=znse, te=2.0, coat=none
+ZnSe D19.05 f38.1, 19.05, 38.1, mat=znse, te=2.0, coat=none
+ZnSe D19.05 f50.8, 19.05, 50.8, mat=znse, te=2.0, coat=none
+ZnSe D19.05 f63.5, 19.05, 63.5, mat=znse, te=2.0, coat=none
+ZnSe D19.05 f76.2, 19.05, 76.2, mat=znse, te=2.0, coat=none
+ZnSe D19.05 f95.2, 19.05, 95.2, mat=znse, te=2.0, coat=none
+ZnSe D19.05 f101.6, 19.05, 101.6, mat=znse, te=2.0, coat=none
+ZnSe D19.05 f127, 19.05, 127, mat=znse, te=2.0, coat=none
+ZnSe D18 f38.1, 18, 38.1, mat=znse, te=2.0, coat=none
+ZnSe D18 f50.8, 18, 50.8, mat=znse, te=2.0, coat=none
+ZnSe D18 f63.5, 18, 63.5, mat=znse, te=2.0, coat=none
+ZnSe D18 f76.2, 18, 76.2, mat=znse, te=2.0, coat=none
+ZnSe D18 f95.2, 18, 95.2, mat=znse, te=2.0, coat=none
+ZnSe D18 f101.6, 18, 101.6, mat=znse, te=2.0, coat=none
+ZnSe D18 f127, 18, 127, mat=znse, te=2.0, coat=none
+ZnSe D15 f38.1, 15, 38.1, mat=znse, te=2.0, coat=none
+ZnSe D15 f50.8, 15, 50.8, mat=znse, te=2.0, coat=none
+ZnSe D15 f63.5, 15, 63.5, mat=znse, te=2.0, coat=none
+ZnSe D15 f76.2, 15, 76.2, mat=znse, te=2.0, coat=none
+ZnSe D15 f95.2, 15, 95.2, mat=znse, te=2.0, coat=none
+ZnSe D15 f101.6, 15, 101.6, mat=znse, te=2.0, coat=none
+ZnSe D15 f127, 15, 127, mat=znse, te=2.0, coat=none
+ZnSe D12 f38.1, 12, 38.1, mat=znse, te=2.0, coat=none
+ZnSe D12 f50.8, 12, 50.8, mat=znse, te=2.0, coat=none
+ZnSe D12 f63.5, 12, 63.5, mat=znse, te=2.0, coat=none
+ZnSe D12 f76.2, 12, 76.2, mat=znse, te=2.0, coat=none
+ZnSe D12 f95.2, 12, 95.2, mat=znse, te=2.0, coat=none
+ZnSe D12 f101.6, 12, 101.6, mat=znse, te=2.0, coat=none
+ZnSe D12 f127, 12, 127, mat=znse, te=2.0, coat=none
+`;
+if (els.catalogueText && !els.catalogueText.value) {
+  els.catalogueText.value = HARDCODED_DB_TEXT;
+}
+if (els.loadHardcodedBtn) {
+  els.loadHardcodedBtn.addEventListener('click', () => {
+    els.catalogueText.value = HARDCODED_DB_TEXT;
+    els.serverStatus.textContent = 'Loaded hardcoded DB into editor.';
+    computeAndRender();
+  });
+}
+/* ---------- Wire inputs ---------- */
+for (const el of [
+  els.factoryFocalMm, els.halfAngleDeg, els.spacingMm, els.maxVignettePct, els.maxOdMm, els.maxLengthMm,
+  els.topK, els.maxCatalogue, els.enableN2, els.enableN3, els.enableN4, els.allowRepeat,
+  els.catalogueText
+]) {
+  if (!el) continue;
+  el.addEventListener('input', () => computeAndRender());
+  el.addEventListener('change', () => computeAndRender());
+}
+computeAndRender();
+
+// Try to auto-load server catalogue on startup (fallback: keep whatever is already in the textarea).
+(async () => {
+  try {
+    await loadFromServer();
+  } catch {
+    // silent (offline / server not running)
+  }
+})();

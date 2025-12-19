@@ -1,0 +1,19 @@
+{
+  "name": "lwir-lens-matcher-2d",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Local-first 2D optics simulator (Ray-Optics core) for FLIR Photon 320 + afocal attachment (proxy).",
+  "main": "server.js",
+  "type": "commonjs",
+  "scripts": {
+    "start": "node server.js",
+    "vendor:rayoptics": "node scripts/vendor-rayoptics.mjs"
+  },
+  "dependencies": {
+    "express": "^4.19.2"
+  },
+  "devDependencies": {
+    "webpack": "^5.91.0",
+    "webpack-cli": "^5.1.4"
+  }
+}
