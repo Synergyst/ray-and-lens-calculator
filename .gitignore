@@ -1,6 +1,4 @@
 node_modules/
-data/catalogue.json
-data/catalogue.csv
 .DS_Store
 .env
 npm-debug.log*
