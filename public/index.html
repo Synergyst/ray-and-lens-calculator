@@ -18,6 +18,7 @@
       Proxy mode
     </div>
   </header>
+
   <main class="layout layout--two">
     <aside class="sidebar">
       <section class="panel">
@@ -49,6 +50,7 @@
           </label>
         </div>
       </section>
+
       <section class="panel">
         <h2>Search</h2>
         <div class="grid2">
@@ -66,6 +68,7 @@
           <label class="field"><span>Allow repeated lens</span><input id="allowRepeat" type="checkbox" /></label>
         </div>
       </section>
+
       <section class="panel">
         <h2>Catalogue</h2>
         <label class="field">
@@ -77,6 +80,7 @@
           </small>
         </label>
       </section>
+
       <section class="panel">
         <h2>Save / Load (server)</h2>
         <div class="rowBtns">
@@ -84,12 +88,10 @@
           <button id="loadHardcodedBtn" class="btn btn--ghost" title="Restore the built-in default catalogue text">Load hardcoded DB</button>
           <button id="saveToServerBtn" class="btn">Save to server</button>
         </div>
-
         <div class="rowBtns" style="margin-top:8px;">
           <button id="downloadCsvBtn" class="btn">Download CSV</button>
           <button id="downloadJsonBtn" class="btn">Download JSON</button>
         </div>
-
         <label class="field" style="margin-top:8px;">
           <span>Include overrides in server save</span>
           <label style="display:flex;align-items:center;gap:10px;">
@@ -97,7 +99,6 @@
             <span class="help" style="margin:0;">Also save the per-lens overrides map (localStorage) inside <code>data/catalogue.json</code>.</span>
           </label>
         </label>
-
         <div class="grid2" style="margin-top:8px;">
           <label class="field">
             <span>Save password</span>
@@ -111,6 +112,7 @@
           </div>
         </div>
       </section>
+
       <section class="panel">
         <h2>Manual lens entry builder</h2>
         <div class="grid2">
@@ -179,16 +181,19 @@
         <div id="builderWarnings" class="help" style="margin-top:8px;"></div>
         <textarea id="builtLine" class="textarea textarea--mono" rows="3" readonly spellcheck="false"></textarea>
       </section>
+
       <section class="panel">
         <h2>Guard rails</h2>
         <div id="guardRails" class="guardrails"></div>
       </section>
     </aside>
+
     <section class="maincol">
       <section class="panel">
         <h2>Results (constraints)</h2>
         <div class="outputs" id="outputs"></div>
       </section>
+
       <section class="panel">
         <h2>Top combinations</h2>
         <div id="comboResults" class="rankWrap"></div>
@@ -196,6 +201,7 @@
           Click headers to sort. “See rays” opens blueprint view + per-element overrides.
         </div>
       </section>
+
       <section class="panel">
         <h2>Export (top combinations JSON)</h2>
         <div class="rowBtns">
@@ -206,6 +212,7 @@
       </section>
     </section>
   </main>
+
   <!-- Rays modal -->
   <div id="raysModal" class="modal" aria-hidden="true">
     <div class="modal__backdrop" data-close="1"></div>
@@ -217,13 +224,37 @@
           <button class="btn" data-close="1">Close</button>
         </div>
       </div>
+
       <div class="modalGrid">
         <div class="modalGrid__canvas">
           <canvas id="raysCanvas" width="980" height="420" class="rayCanvas"></canvas>
+
+          <div class="rowBtns" style="margin-top:8px; flex-wrap:wrap;">
+            <button id="raysZoomInBtn" class="btn">Zoom +</button>
+            <button id="raysZoomOutBtn" class="btn">Zoom −</button>
+            <button id="raysFitBtn" class="btn btn--ghost">Fit</button>
+            <button id="raysResetBtn" class="btn btn--ghost">Reset</button>
+
+            <label class="field" style="min-width:200px;">
+              <span>Render quality</span>
+              <select id="raysQuality">
+                <option value="1" selected>1×</option>
+                <option value="1.5">1.5×</option>
+                <option value="2">2×</option>
+                <option value="3">3×</option>
+              </select>
+            </label>
+
+            <div class="help" style="align-self:flex-end;">
+              Wheel=zoom • Drag=pan • Double‑click=reset
+            </div>
+          </div>
+
           <div class="outHint">
             Rays are a proxy: thin-lens “kick” per element. Overrides change the effective power so rays visibly change.
           </div>
         </div>
+
         <div class="modalGrid__side">
           <div class="panel panel--flat">
             <h2 style="margin-bottom:8px;">Element overrides</h2>
@@ -233,6 +264,7 @@
       </div>
     </div>
   </div>
+
   <!-- Help modal -->
   <div id="helpModal" class="modal" aria-hidden="true">
     <div class="modal__backdrop" data-close="1"></div>
@@ -268,9 +300,11 @@
       </div>
     </div>
   </div>
+
   <footer class="footer">
     <span>Local-first • Dense proxy optimiser</span>
   </footer>
+
   <script type="module" src="/app.js"></script>
 </body>
 </html>

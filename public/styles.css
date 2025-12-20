@@ -17,6 +17,12 @@ body{
   color:var(--text);
   background:var(--bg);
 }
+
+/* Prevent background scrolling while modal is open */
+body.modalOpen{
+  overflow:hidden;
+}
+
 .topbar{
   display:flex; align-items:flex-start; justify-content:space-between;
   gap:16px;
@@ -143,10 +149,19 @@ h1{ font-size:18px; margin:0 0 6px 0; }
   font-size:12px;
   padding:10px 14px;
 }
+
 /* Modal */
 .modal{ position:fixed; inset:0; display:none; z-index:50; }
 .modal[aria-hidden="false"]{ display:block; }
 .modal__backdrop{ position:absolute; inset:0; background:rgba(0,0,0,0.55); }
+
+/* Scroll fixes */
+.modal{
+  overflow:auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 14px 0;
+}
+
 .modal__panel{
   position:relative;
   margin: 28px auto;
@@ -155,10 +170,14 @@ h1{ font-size:18px; margin:0 0 6px 0; }
   background:var(--panel);
   border-radius:14px;
   padding:12px;
+
+  max-height: calc(100vh - 28px);
+  overflow:auto;
 }
 .modal__panel--wide{ width:min(1320px, calc(100vw - 24px)); }
 .modal__top{ display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:10px; }
 .modal__title{ font-size:13px; }
+
 .rayCanvas{
   width:100%;
   height:auto;
@@ -166,12 +185,19 @@ h1{ font-size:18px; margin:0 0 6px 0; }
   border:1px solid rgba(34,48,68,0.7);
   background:#081019;
 }
+
 .modalGrid{
   display:grid;
   grid-template-columns: 1.6fr 1fr;
   gap:12px;
   align-items:start;
 }
+
+.modalGrid__side{
+  max-height: calc(100vh - 120px);
+  overflow:auto;
+}
+
 .overrides{ display:flex; flex-direction:column; gap:12px; }
 .ovItem{
   border:1px solid rgba(34,48,68,0.7);
@@ -204,6 +230,7 @@ h1{ font-size:18px; margin:0 0 6px 0; }
 .shapeChip--active{ border-color:rgba(33,192,122,.45); }
 .shapeSvg{ width:40px; height:22px; border-radius:8px; background:#081019; border:1px solid rgba(34,48,68,0.7); }
 .shapeName{ font-size:11px; color:var(--muted); }
+
 .helpText{
   color:var(--text);
   font-size:13px;
@@ -211,6 +238,7 @@ h1{ font-size:18px; margin:0 0 6px 0; }
 }
 .helpText h3{ font-size:13px; margin:14px 0 6px 0; }
 .helpText ul{ margin:6px 0 0 18px; color:var(--muted); }
+
 @media (max-width: 1100px){
   .layout--two{ grid-template-columns:1fr; }
   .modalGrid{ grid-template-columns:1fr; }
