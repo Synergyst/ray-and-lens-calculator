@@ -21,6 +21,14 @@ const SAVE_PASSWORD = process.env.CATALOGUE_SAVE_PASSWORD || 'password';
 
 app.disable('x-powered-by');
 app.use(express.json({ limit: '5mb' }));
+
+// Expose Three.js ESM modules to the browser (no bundler setup)
+app.use('/vendor/three', express.static(path.join(__dirname, 'node_modules', 'three'), {
+  etag: false,
+  lastModified: true,
+  maxAge: 0
+}));
+
 app.use(express.static(path.join(__dirname, 'public'), {
   etag: false,
   lastModified: true,
@@ -35,6 +43,21 @@ const FILE_CSV = path.join(DATA_DIR, 'catalogue.csv');
 
 function ensureDataDir() {
   if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+}
+
+function toFiniteNumberOrNull(v) {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+}
+
+function canonicalShapeId(id) {
+  const s = String(id ?? '').toLowerCase();
+  if (!s) return null;
+  if (s === 'bcx') return 'dcx';
+  if (s === 'bcv') return 'dcv';
+  if (s === 'meniscus_pos') return 'pmn';
+  if (s === 'meniscus_neg') return 'nmn';
+  return s;
 }
 
 function csvEscape(v) {
@@ -67,11 +90,6 @@ function toCsvLine(item) {
 }
 
 function normaliseCataloguePayload(payload) {
-  // payload can include:
-  // - catalogueText (raw CSV-like lines)
-  // - items (array of normalised objects)
-  // - overrides (optional object map)
-  // We store both, but items is canonical.
   const out = {
     version: 1,
     savedAtIso: new Date().toISOString(),
@@ -83,35 +101,43 @@ function normaliseCataloguePayload(payload) {
   if (payload && typeof payload.catalogueText === 'string') {
     out.catalogueText = payload.catalogueText;
   }
+
   if (payload && payload.overrides && typeof payload.overrides === 'object') {
-    // Stored as a plain object: { [lensKey]: overrideObject }
     out.overrides = payload.overrides;
   }
+
   if (payload && Array.isArray(payload.items)) {
-    out.items = payload.items.map(it => ({
-      name: String(it.name ?? ''),
-      diameterMm: Number(it.diameterMm),
-      focalMm: Number(it.focalMm),
-      mat: it.mat ? String(it.mat) : null,
-      shape: it.shape ? String(it.shape) : null,
-      flip: Boolean(it.flip),
-      teMm: it.teMm == null ? null : Number(it.teMm),
-      coating: it.coating ? String(it.coating) : null,
-      useLensmaker: Boolean(it.useLensmaker),
-      R1Mm: it.R1Mm == null ? null : Number(it.R1Mm),
-      R2Mm: it.R2Mm == null ? null : Number(it.R2Mm),
-      customN: it.customN == null ? null : Number(it.customN),
-      note: it.note ? String(it.note) : null
-    }));
+    out.items = payload.items.map(it => {
+      const diameterMm = toFiniteNumberOrNull(it.diameterMm);
+      const focalMm = toFiniteNumberOrNull(it.focalMm);
+      return {
+        name: String(it.name ?? ''),
+        diameterMm,
+        focalMm,
+        mat: it.mat ? String(it.mat) : null,
+        shape: canonicalShapeId(it.shape) ?? null,
+        flip: Boolean(it.flip),
+        teMm: it.teMm == null ? null : toFiniteNumberOrNull(it.teMm),
+        coating: it.coating ? String(it.coating) : null,
+        useLensmaker: Boolean(it.useLensmaker),
+        R1Mm: it.R1Mm == null ? null : toFiniteNumberOrNull(it.R1Mm),
+        R2Mm: it.R2Mm == null ? null : toFiniteNumberOrNull(it.R2Mm),
+        customN: it.customN == null ? null : toFiniteNumberOrNull(it.customN),
+        note: it.note ? String(it.note) : null
+      };
+    });
   }
+
   return out;
 }
 
-/* ---------- CSV -> JSON bootstrap (so data/* becomes the default DB) ---------- */
+/* ---------- CSV -> JSON bootstrap ---------- */
+function stripBom(s) {
+  if (typeof s !== 'string') return '';
+  return s.charCodeAt(0) === 0xFEFF ? s.slice(1) : s;
+}
 
 function parseCatalogueCsv(text) {
-  // Minimal CSV parser supporting quoted fields and commas/newlines.
-  // Assumes first row is header matching our schema (or at least same column count/order).
   const rows = [];
   let row = [];
   let field = '';
@@ -122,7 +148,6 @@ function parseCatalogueCsv(text) {
     field = '';
   }
   function pushRow() {
-    // ignore fully empty trailing row
     if (row.length === 1 && row[0] === '') {
       row = [];
       return;
@@ -133,7 +158,6 @@ function parseCatalogueCsv(text) {
 
   for (let i = 0; i < text.length; i++) {
     const ch = text[i];
-
     if (inQuotes) {
       if (ch === '"') {
         const next = text[i + 1];
@@ -149,34 +173,21 @@ function parseCatalogueCsv(text) {
       continue;
     }
 
-    if (ch === '"') {
-      inQuotes = true;
-      continue;
-    }
-    if (ch === ',') {
-      pushField();
-      continue;
-    }
-    if (ch === '\n') {
-      pushField();
-      pushRow();
-      continue;
-    }
-    if (ch === '\r') {
-      // ignore CR (handle CRLF)
-      continue;
-    }
+    if (ch === '"') { inQuotes = true; continue; }
+    if (ch === ',') { pushField(); continue; }
+    if (ch === '\n') { pushField(); pushRow(); continue; }
+    if (ch === '\r') { continue; }
+
     field += ch;
   }
-  // flush tail
+
   pushField();
   pushRow();
-
   return rows;
 }
 
 function itemsFromCsvFile(csvText) {
-  const rows = parseCatalogueCsv(csvText);
+  const rows = parseCatalogueCsv(stripBom(csvText));
   if (!rows.length) return [];
 
   const header = rows[0].map(h => String(h || '').trim());
@@ -196,44 +207,40 @@ function itemsFromCsvFile(csvText) {
     const name = String(get(row, 'name') ?? '').trim();
     if (!name) continue;
 
-    const diameterMm = Number(get(row, 'diameterMm'));
-    const focalMm = Number(get(row, 'focalMm'));
+    const diameterMm = toFiniteNumberOrNull(get(row, 'diameterMm'));
+    const focalMm = toFiniteNumberOrNull(get(row, 'focalMm'));
 
     const flipRaw = String(get(row, 'flip') ?? '').trim();
     const useLmRaw = String(get(row, 'useLensmaker') ?? '').trim();
 
     const item = {
       name,
-      diameterMm: Number.isFinite(diameterMm) ? diameterMm : null,
-      focalMm: Number.isFinite(focalMm) ? focalMm : null,
+      diameterMm,
+      focalMm,
       mat: String(get(row, 'mat') ?? '').trim() || null,
-      shape: String(get(row, 'shape') ?? '').trim() || null,
+      shape: canonicalShapeId(String(get(row, 'shape') ?? '').trim()) || null,
       flip: (flipRaw === '1' || flipRaw.toLowerCase() === 'true'),
       teMm: (() => {
         const v = String(get(row, 'teMm') ?? '').trim();
         if (!v) return null;
-        const n = Number(v);
-        return Number.isFinite(n) ? n : null;
+        return toFiniteNumberOrNull(v);
       })(),
       coating: String(get(row, 'coating') ?? '').trim() || null,
       useLensmaker: (useLmRaw === '1' || useLmRaw.toLowerCase() === 'true'),
       R1Mm: (() => {
         const v = String(get(row, 'R1Mm') ?? '').trim();
         if (!v) return null;
-        const n = Number(v);
-        return Number.isFinite(n) ? n : null;
+        return toFiniteNumberOrNull(v);
       })(),
       R2Mm: (() => {
         const v = String(get(row, 'R2Mm') ?? '').trim();
         if (!v) return null;
-        const n = Number(v);
-        return Number.isFinite(n) ? n : null;
+        return toFiniteNumberOrNull(v);
       })(),
       customN: (() => {
         const v = String(get(row, 'customN') ?? '').trim();
         if (!v) return null;
-        const n = Number(v);
-        return Number.isFinite(n) ? n : null;
+        return toFiniteNumberOrNull(v);
       })(),
       note: String(get(row, 'note') ?? '').trim() || null
     };
@@ -246,18 +253,13 @@ function itemsFromCsvFile(csvText) {
 
 function bootstrapJsonFromCsvIfNeeded() {
   ensureDataDir();
-
-  // If JSON exists already, that's authoritative.
   if (fs.existsSync(FILE_JSON)) return { bootstrapped: false, reason: 'json_exists' };
-
-  // If CSV does not exist, nothing to bootstrap.
   if (!fs.existsSync(FILE_CSV)) return { bootstrapped: false, reason: 'csv_missing' };
 
   const csvText = fs.readFileSync(FILE_CSV, 'utf8');
   const items = itemsFromCsvFile(csvText);
 
   const payload = normaliseCataloguePayload({
-    // We do NOT attempt to reconstruct "catalogueText" perfectly from CSV; items is canonical.
     catalogueText: '',
     items,
     overrides: null
@@ -268,21 +270,13 @@ function bootstrapJsonFromCsvIfNeeded() {
 }
 
 /* ---------- API ---------- */
-
 app.get('/api/catalogue', (req, res) => {
   try {
     ensureDataDir();
-
-    // Key change: ensure updated data/* becomes the default if JSON is missing
     bootstrapJsonFromCsvIfNeeded();
 
     if (!fs.existsSync(FILE_JSON)) {
-      return res.json({
-        ok: true,
-        exists: false,
-        savedAtIso: null,
-        payload: null
-      });
+      return res.json({ ok: true, exists: false, savedAtIso: null, payload: null });
     }
 
     const obj = JSON.parse(fs.readFileSync(FILE_JSON, 'utf8'));
@@ -307,10 +301,8 @@ app.post('/api/catalogue', (req, res) => {
     ensureDataDir();
     const norm = normaliseCataloguePayload(payload);
 
-    // Write JSON
     fs.writeFileSync(FILE_JSON, JSON.stringify(norm, null, 2), 'utf8');
 
-    // Write CSV-like
     const header = [
       'name','diameterMm','focalMm','mat','shape','flip','teMm','coating','useLensmaker','R1Mm','R2Mm','customN','note'
     ].join(',');
@@ -330,7 +322,6 @@ app.post('/api/catalogue', (req, res) => {
 });
 
 app.listen(PORT, () => {
-  // Also bootstrap once at startup so first request is fast/deterministic
   const b = bootstrapJsonFromCsvIfNeeded();
   if (b && b.bootstrapped) {
     console.log(`Bootstrapped ${b.count} items from data/catalogue.csv -> data/catalogue.json`);

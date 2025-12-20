@@ -5,6 +5,16 @@
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <title>LWIR Lens Matcher — Catalogue Optimiser + Rays (Proxy)</title>
   <link rel="stylesheet" href="/styles.css" />
+
+  <!-- Browser-native fix for bare module specifiers used by three/examples -->
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "/vendor/three/build/three.module.js",
+      "three/addons/": "/vendor/three/examples/jsm/"
+    }
+  }
+  </script>
 </head>
 <body>
   <header class="topbar">
@@ -205,7 +215,6 @@
         <h2>Results (constraints)</h2>
         <div class="outputs" id="outputs"></div>
       </section>
-
       <section class="panel">
         <h2>Top combinations</h2>
         <div id="comboResults" class="rankWrap"></div>
@@ -213,7 +222,6 @@
           Click headers to sort. “See rays” opens blueprint view + per-element overrides.
         </div>
       </section>
-
       <section class="panel">
         <h2>Export (top combinations JSON)</h2>
         <div class="rowBtns">
@@ -239,14 +247,22 @@
 
       <div class="modalGrid">
         <div class="modalGrid__canvas">
-          <canvas id="raysCanvas" width="980" height="420" class="rayCanvas"></canvas>
+          <div class="dualViewport">
+            <div class="dualViewport__item">
+              <div class="dualViewport__label">2D blueprint + rays</div>
+              <canvas id="raysCanvas" width="980" height="420" class="rayCanvas"></canvas>
+            </div>
+            <div class="dualViewport__item">
+              <div class="dualViewport__label">3D CAD view (revolved lens solids + rays plane)</div>
+              <canvas id="raysCanvas3d" width="980" height="420" class="rayCanvas rayCanvas--3d"></canvas>
+            </div>
+          </div>
 
           <div class="rowBtns" style="margin-top:8px; flex-wrap:wrap;">
             <button id="raysZoomInBtn" class="btn">Zoom +</button>
             <button id="raysZoomOutBtn" class="btn">Zoom −</button>
             <button id="raysFitBtn" class="btn btn--ghost">Fit</button>
             <button id="raysResetBtn" class="btn btn--ghost">Reset</button>
-
             <label class="field" style="min-width:200px;">
               <span>Render quality</span>
               <select id="raysQuality">
@@ -256,14 +272,14 @@
                 <option value="3" selected>3×</option>
               </select>
             </label>
-
             <div class="help" style="align-self:flex-end;">
-              Wheel=zoom • Drag=pan • Double‑click=reset
+              2D: Wheel=zoom • Drag=pan • Double‑click=reset<br/>
+              3D: Left=orbit • Middle=zoom • Right=pan
             </div>
           </div>
 
           <div class="outHint">
-            Rays are a proxy: thin-lens “kick” per element. Overrides change the effective power so rays visibly change.
+            3D view is derived from the 2D profile via <strong>revolve/lathe</strong>. Material shading is physically-inspired (not full path tracing).
           </div>
         </div>
 
@@ -292,13 +308,11 @@
           This preview is a <strong>proxy</strong> (thin-lens per element). The shape/material selections adjust the effective power
           used for ray bending so you can see expected directional behaviour.
         </p>
-
         <h3>Industry shorthand (not a formal ISO/ANSI naming standard)</h3>
         <p>
           These codes are <strong>industry conventions</strong> used by major suppliers and optical design software for quick filtering.
           Formal standards focus on drawing/measurement tolerances rather than mandating acronyms.
         </p>
-
         <ul>
           <li><strong>PCX</strong> — Plano‑convex (positive / converging)</li>
           <li><strong>PCV</strong> — Plano‑concave (negative / diverging)</li>
@@ -307,12 +321,10 @@
           <li><strong>PMN</strong> — Positive meniscus (positive / converging)</li>
           <li><strong>NMN</strong> — Negative meniscus (negative / diverging)</li>
         </ul>
-
         <h3>Which side is “front”?</h3>
         <p>
           “Front” means the side facing incoming radiation (left-to-right). Flipping swaps which face is front/back.
         </p>
-
         <h3>Material (n)</h3>
         <p>
           Higher refractive index generally increases power for the same curvatures. In this proxy, material changes the effective power scaling.
