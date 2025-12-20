@@ -14,6 +14,11 @@ export function drawRayDiagram(canvas, model) {
   const w = canvas.width;
   const h = canvas.height;
 
+  // Compute true pixel scale (includes devicePixelRatio * quality multiplier)
+  const rect = canvas.getBoundingClientRect();
+  const cssW = rect.width || 1;
+  const canvasScale = w / cssW;
+
   // Background
   ctx.clearRect(0, 0, w, h);
   ctx.fillStyle = '#081019';
@@ -21,13 +26,12 @@ export function drawRayDiagram(canvas, model) {
 
   if (!model || !model.bounds || !model.rays || model.rays.length === 0) {
     ctx.fillStyle = '#a7b4c6';
-    ctx.font = '12px system-ui, sans-serif';
-    ctx.fillText('No rays to display.', 12, 18);
+    ctx.font = `${Math.round(12 * canvasScale)}px system-ui, sans-serif`;
+    ctx.fillText('No rays to display.', 12 * canvasScale, 18 * canvasScale);
     return;
   }
 
   const { xmin, xmax, ymin, ymax } = model.bounds;
-
   const padX = (xmax - xmin) * 0.08 || 10;
   const padY = (ymax - ymin) * 0.15 || 10;
   const sxmin = xmin - padX;
@@ -38,6 +42,7 @@ export function drawRayDiagram(canvas, model) {
   const scaleX = w / (sxmax - sxmin);
   const scaleY = h / (symax - symin);
   const scale = Math.min(scaleX, scaleY);
+
   const cx = (w - (sxmax - sxmin) * scale) * 0.5;
   const cy = (h - (symax - symin) * scale) * 0.5;
 
@@ -49,7 +54,7 @@ export function drawRayDiagram(canvas, model) {
 
   // axis y=0
   ctx.strokeStyle = 'rgba(167,180,198,0.25)';
-  ctx.lineWidth = 1;
+  ctx.lineWidth = 1 * canvasScale;
   {
     const [x1, y1] = toPx(sxmin, 0);
     const [x2, y2] = toPx(sxmax, 0);
@@ -61,21 +66,27 @@ export function drawRayDiagram(canvas, model) {
 
   // planes
   if (model.planes) {
+    // Put labels near the top of the visible world bounds (not hard-coded pixels)
+    const labelWorldY = symax - (symax - symin) * 0.04;
+
     for (const p of model.planes) {
       const [x1, y1] = toPx(p.x, symin);
       const [x2, y2] = toPx(p.x, symax);
+
       ctx.strokeStyle = p.color || 'rgba(122,167,255,0.35)';
-      ctx.lineWidth = 1;
+      ctx.lineWidth = 1 * canvasScale;
       ctx.beginPath();
       ctx.moveTo(x1, y1);
       ctx.lineTo(x2, y2);
       ctx.stroke();
 
-      if (p.label) {
+      /*if (p.label) {
+        const [lx, ly] = toPx(p.x, labelWorldY);
         ctx.fillStyle = 'rgba(232,238,247,0.75)';
-        ctx.font = '11px system-ui, sans-serif';
-        ctx.fillText(p.label, x1 + 4, 14);
-      }
+        ctx.font = `${Math.round(11 * canvasScale)}px system-ui, sans-serif`;
+        ctx.textBaseline = 'bottom';
+        ctx.fillText(String(p.label), lx + 4 * canvasScale, ly);
+      }*/
     }
   }
 
@@ -85,7 +96,7 @@ export function drawRayDiagram(canvas, model) {
     if (pts.length < 2) continue;
 
     ctx.strokeStyle = ray.color || '#7aa7ff';
-    ctx.lineWidth = ray.thickness || 1.5;
+    ctx.lineWidth = (ray.thickness || 1.5) * canvasScale;
     ctx.beginPath();
     for (let i = 0; i < pts.length; i++) {
       const [px, py] = toPx(pts[i].x, pts[i].y);
@@ -99,7 +110,7 @@ export function drawRayDiagram(canvas, model) {
       const [px, py] = toPx(last.x, last.y);
       ctx.fillStyle = 'rgba(255,77,77,0.95)';
       ctx.beginPath();
-      ctx.arc(px, py, 3, 0, Math.PI * 2);
+      ctx.arc(px, py, 3 * canvasScale, 0, Math.PI * 2);
       ctx.fill();
     }
   }

@@ -14,7 +14,11 @@
         Dense local-first tool: catalogue + optimiser + blueprint rays + per-element overrides + save/load.
       </p>
     </div>
-    <div class="topbar__right" id="statusPill" title="Proxy mode: thin-lens-ish preview; not full surface ray tracing.">
+    <div
+      class="topbar__right"
+      id="statusPill"
+      title="Proxy mode: thin-lens-ish preview; not full surface ray tracing. Shape codes (PCX/PCV/DCX/DCV/PMN/NMN) are industry shorthand used by suppliers/software; formal standards focus on drawings/tolerances rather than acronyms."
+    >
       Proxy mode
     </div>
   </header>
@@ -75,7 +79,9 @@
           <span>Lines: name?, diameter(mm), focal(mm), tokens (comma-delimited)</span>
           <textarea id="catalogueText" class="textarea textarea--mono" rows="12" spellcheck="false"></textarea>
           <small class="help">
-            Tokens supported after numbers: <code>mat=znse|ge|caf2|custom</code>, <code>shape=pcx|bcx|pcv|bcv|meniscus_pos|meniscus_neg</code>,
+            Tokens supported after numbers:
+            <code>mat=znse|ge|caf2|gaas|si|sapphire|fused_silica|bk7|soda_glass|custom</code>,
+            <code>shape=pcx|pcv|dcx|dcv|pmn|nmn</code>,
             <code>flip=0|1</code>, <code>te=2.0</code>, <code>n=2.4</code>, <code>lensmaker=0|1</code>, <code>r1=..</code>, <code>r2=..</code>, <code>coat=none</code>.
           </small>
         </label>
@@ -124,9 +130,15 @@
             <span>Material</span>
             <select id="bMat">
               <option value="">(unknown)</option>
-              <option value="znse">ZnSe</option>
+              <option value="znse">Zinc Selenide (ZnSe)</option>
               <option value="ge">Germanium (Ge)</option>
-              <option value="caf2">CaF₂</option>
+              <option value="gaas">Gallium Arsenide (GaAs)</option>
+              <option value="si">Silicon (Si)</option>
+              <option value="caf2">Calcium Fluoride (CaF₂)</option>
+              <option value="sapphire">Sapphire (Al₂O₃)</option>
+              <option value="fused_silica">Fused Silica (SiO₂)</option>
+              <option value="bk7">BK7 (borosilicate crown)</option>
+              <option value="soda_glass">Soda‑lime glass (Soda)</option>
               <option value="custom">Custom n</option>
             </select>
           </label>
@@ -142,12 +154,12 @@
             <span>Shape/style</span>
             <select id="bShape">
               <option value="">(unknown)</option>
-              <option value="pcx">Plano-convex (one flat, one convex)</option>
-              <option value="pcv">Plano-concave (one flat, one concave)</option>
-              <option value="bcx">Bi-convex</option>
-              <option value="bcv">Bi-concave</option>
-              <option value="meniscus_pos">Meniscus (+)</option>
-              <option value="meniscus_neg">Meniscus (−)</option>
+              <option value="pcx">Plano‑convex (PCX)</option>
+              <option value="pcv">Plano‑concave (PCV)</option>
+              <option value="dcx">Double‑convex (DCX)</option>
+              <option value="dcv">Double‑concave (DCV)</option>
+              <option value="pmn">Positive meniscus (PMN)</option>
+              <option value="nmn">Negative meniscus (NMN)</option>
             </select>
           </label>
           <label class="field">
@@ -238,10 +250,10 @@
             <label class="field" style="min-width:200px;">
               <span>Render quality</span>
               <select id="raysQuality">
-                <option value="1" selected>1×</option>
+                <option value="1">1×</option>
                 <option value="1.5">1.5×</option>
                 <option value="2">2×</option>
-                <option value="3">3×</option>
+                <option value="3" selected>3×</option>
               </select>
             </label>
 
@@ -280,19 +292,27 @@
           This preview is a <strong>proxy</strong> (thin-lens per element). The shape/material selections adjust the effective power
           used for ray bending so you can see expected directional behaviour.
         </p>
+
+        <h3>Industry shorthand (not a formal ISO/ANSI naming standard)</h3>
+        <p>
+          These codes are <strong>industry conventions</strong> used by major suppliers and optical design software for quick filtering.
+          Formal standards focus on drawing/measurement tolerances rather than mandating acronyms.
+        </p>
+
+        <ul>
+          <li><strong>PCX</strong> — Plano‑convex (positive / converging)</li>
+          <li><strong>PCV</strong> — Plano‑concave (negative / diverging)</li>
+          <li><strong>DCX</strong> — Double‑convex (positive / converging)</li>
+          <li><strong>DCV</strong> — Double‑concave (negative / diverging)</li>
+          <li><strong>PMN</strong> — Positive meniscus (positive / converging)</li>
+          <li><strong>NMN</strong> — Negative meniscus (negative / diverging)</li>
+        </ul>
+
         <h3>Which side is “front”?</h3>
         <p>
           “Front” means the side facing incoming radiation (left-to-right). Flipping swaps which face is front/back.
         </p>
-        <h3>Shapes</h3>
-        <ul>
-          <li><strong>Plano-convex (PCX)</strong>: converging.</li>
-          <li><strong>Bi-convex (BCX)</strong>: converging, stronger for a given listed focal length in the proxy.</li>
-          <li><strong>Plano-concave (PCV)</strong>: diverging.</li>
-          <li><strong>Bi-concave (BCV)</strong>: diverging, stronger.</li>
-          <li><strong>Meniscus (+)</strong>: net converging.</li>
-          <li><strong>Meniscus (−)</strong>: net diverging.</li>
-        </ul>
+
         <h3>Material (n)</h3>
         <p>
           Higher refractive index generally increases power for the same curvatures. In this proxy, material changes the effective power scaling.

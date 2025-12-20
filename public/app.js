@@ -36,17 +36,37 @@ const MATERIALS = [
   { id: 'custom', name: 'Custom (enter n)', short: 'Custom', n: 2.00 }
 ];
 
+/**
+ * Industry convention short names:
+ * PCX/PCV/DCX/DCV/PMN/NMN
+ *
+ * Internally we also accept "legacy" ids:
+ * bcx -> dcx
+ * bcv -> dcv
+ * meniscus_pos -> pmn
+ * meniscus_neg -> nmn
+ */
 const SHAPES = [
   { id: 'pcx', name: 'Plano‑convex (PCX)', short: 'PCX', powerSign: +1, powerFactor: 0.95 },
-  { id: 'bcx', name: 'Bi‑convex (BCX)', short: 'BCX', powerSign: +1, powerFactor: 0.85 },
+  { id: 'dcx', name: 'Double‑convex (DCX)', short: 'DCX', powerSign: +1, powerFactor: 0.85 },
   { id: 'pcv', name: 'Plano‑concave (PCV)', short: 'PCV', powerSign: -1, powerFactor: 0.95 },
-  { id: 'bcv', name: 'Bi‑concave (BCV)', short: 'BCV', powerSign: -1, powerFactor: 0.85 },
-  { id: 'meniscus_pos', name: 'Meniscus (+)', short: 'M+', powerSign: +1, powerFactor: 0.90 },
-  { id: 'meniscus_neg', name: 'Meniscus (−)', short: 'M−', powerSign: -1, powerFactor: 0.90 }
+  { id: 'dcv', name: 'Double‑concave (DCV)', short: 'DCV', powerSign: -1, powerFactor: 0.85 },
+  { id: 'pmn', name: 'Positive meniscus (PMN)', short: 'PMN', powerSign: +1, powerFactor: 0.90 },
+  { id: 'nmn', name: 'Negative meniscus (NMN)', short: 'NMN', powerSign: -1, powerFactor: 0.90 }
 ];
 
+function canonicalShapeId(id) {
+  const s = String(id || '').toLowerCase();
+  if (s === 'bcx') return 'dcx';
+  if (s === 'bcv') return 'dcv';
+  if (s === 'meniscus_pos') return 'pmn';
+  if (s === 'meniscus_neg') return 'nmn';
+  return s;
+}
+
 function shapeById(id) {
-  return SHAPES.find(s => s.id === id) || SHAPES[0];
+  const cid = canonicalShapeId(id);
+  return SHAPES.find(s => s.id === cid) || SHAPES[0];
 }
 function materialById(id) {
   return MATERIALS.find(m => m.id === id) || MATERIALS[0];
@@ -154,7 +174,7 @@ const state = {
     viewBounds: null,
     dragging: false,
     dragStart: null,
-    quality: 1.0
+    quality: 3.0
   }
 };
 
@@ -219,12 +239,16 @@ function getOverride(e) {
   const base = makeGeneratedDefaults();
   const hint = e.catalogueDefaults || null;
   const user = userOverrides.get(lensKey(e)) || null;
-  return mergeOverride(base, hint, user);
+  const merged = mergeOverride(base, hint, user);
+  // canonicalize legacy shape ids on read
+  merged.shapeId = canonicalShapeId(merged.shapeId);
+  return merged;
 }
 function setOverride(e, patch) {
   const key = lensKey(e);
   const cur = getOverride(e);
   const next = { ...cur, ...patch };
+  if (next.shapeId) next.shapeId = canonicalShapeId(next.shapeId);
   userOverrides.set(key, next);
   saveOverridesToStorage(userOverrides);
 }
@@ -242,7 +266,7 @@ function parseTokens(parts) {
 function normaliseCatalogueDefaults(tokens) {
   const cd = {};
   if (tokens.mat) cd.materialId = tokens.mat.toLowerCase();
-  if (tokens.shape) cd.shapeId = tokens.shape.toLowerCase();
+  if (tokens.shape) cd.shapeId = canonicalShapeId(tokens.shape);
   if (tokens.flip) cd.flip = (tokens.flip === '1' || tokens.flip === 'true');
   if (tokens.te) {
     const te = Number(tokens.te);
@@ -583,7 +607,7 @@ function drawLensSilhouette(ctx, toPx, L, yTopMm, yBotMm) {
   const xLeftMm = L.x - te * 0.5;
   const xRightMm = L.x + te * 0.5;
 
-  const shapeId = String(L.shapeId || 'pcx');
+  const shapeId = canonicalShapeId(L.shapeId || 'pcx');
 
   let kFront = 0.65;
   let kBack = 0.65;
@@ -594,16 +618,16 @@ function drawLensSilhouette(ctx, toPx, L, yTopMm, yBotMm) {
     switch (shapeId) {
       case 'pcx': frontConvex = true; backConvex = false; break;
       case 'pcv': frontConvex = false; backConvex = false; break;
-      case 'bcx': frontConvex = true; backConvex = true; break;
-      case 'bcv': frontConvex = false; backConvex = false; break;
-      case 'meniscus_pos': frontConvex = true; backConvex = true; break;
-      case 'meniscus_neg': frontConvex = false; backConvex = false; break;
+      case 'dcx': frontConvex = true; backConvex = true; break;
+      case 'dcv': frontConvex = false; backConvex = false; break;
+      case 'pmn': frontConvex = true; backConvex = true; break;
+      case 'nmn': frontConvex = false; backConvex = false; break;
       default: frontConvex = true; backConvex = false; break;
     }
 
-    if (shapeId === 'meniscus_pos') { kFront = 0.80; kBack = 0.35; }
-    else if (shapeId === 'meniscus_neg') { kFront = 0.35; kBack = 0.80; }
-    else if (shapeId === 'bcx' || shapeId === 'bcv') { kFront = 0.70; kBack = 0.70; }
+    if (shapeId === 'pmn') { kFront = 0.80; kBack = 0.35; }
+    else if (shapeId === 'nmn') { kFront = 0.35; kBack = 0.80; }
+    else if (shapeId === 'dcx' || shapeId === 'dcv') { kFront = 0.70; kBack = 0.70; }
     else { kFront = 0.70; kBack = 0.70; }
   }
 
@@ -655,7 +679,6 @@ function drawLensSilhouette(ctx, toPx, L, yTopMm, yBotMm) {
 }
 
 function getCanvasScale(canvas) {
-  // Actual backing pixel scale relative to CSS pixels.
   const rect = canvas.getBoundingClientRect();
   const cssW = rect.width || 1;
   return canvas.width / cssW;
@@ -691,7 +714,7 @@ function drawBlueprintOverlay(canvas, model, blueprint) {
   const dimY = symin + (symax - symin) * 0.10;
   const tick = (symax - symin) * 0.02;
 
-  const canvasScale = getCanvasScale(canvas); // includes DPR * quality
+  const canvasScale = getCanvasScale(canvas);
 
   ctx.save();
   ctx.lineWidth = 1 * canvasScale;
@@ -733,13 +756,13 @@ function drawBlueprintOverlay(canvas, model, blueprint) {
     ctx.stroke();
   }
 
-  // Top labels: L#, ShapeShort, MatShort
+  // Top labels: L#, ShapeShort, MatShort (industry shorthands)
   ctx.fillStyle = 'rgba(232,238,247,0.92)';
   const labelY1 = symax - (symax - symin) * 0.05;
   const labelY2 = symax - (symax - symin) * 0.095;
 
   blueprint.lenses.forEach((L, i) => {
-    const sShort = shapeById(L.shapeId).short || shapeById(L.shapeId).id;
+    const sShort = shapeById(L.shapeId).short || shapeById(L.shapeId).id.toUpperCase();
     const mShort = materialById(L.materialId).short || materialById(L.materialId).id;
 
     const tag = `L${i + 1} ${sShort} ${mShort}`;
@@ -752,7 +775,7 @@ function drawBlueprintOverlay(canvas, model, blueprint) {
     ctx.fillText(xText, px2 - ctx.measureText(xText).width * 0.5, py2);
   });
 
-  // R labels: show per-element line (kept readable)
+  // R labels
   ctx.fillStyle = 'rgba(167,180,198,0.88)';
   const rY = symin + (symax - symin) * 0.18;
   blueprint.lenses.forEach((L, i) => {
@@ -783,8 +806,7 @@ function buildLensLayoutFromCombo(combo) {
       fEff: effectiveFocalFromOverride(e.focalMm, ov),
       edgeThicknessMm: clamp(Number(ov.edgeThicknessMm), 0.1, 30),
 
-      // labels + drawing
-      shapeId: String(ov.shapeId || 'pcx'),
+      shapeId: canonicalShapeId(ov.shapeId || 'pcx'),
       materialId: String(ov.materialId || 'znse'),
       useLensmaker: !!ov.useLensmaker,
       R1Mm: Number(ov.R1Mm),
@@ -853,7 +875,7 @@ function renderRaysModal() {
   const yMax = Math.min(12, Math.max(3, lenses.reduce((m, L) => Math.max(m, L.apertureRadius), 0) * 0.8));
 
   const rays = traceThinLensRays({ lenses, rayCount: 17, yMax });
-  const planes = lenses.map((L, idx) => ({ x: L.x, color: 'rgba(122,167,255,0.20)', label: `L${idx + 1}` }));
+  const planes = lenses.map((L) => ({ x: L.x, color: 'rgba(122,167,255,0.20)', label: '' })); // label removed (redundant)
 
   const boundsFromRays = computeBoundsFromRays(rays);
   boundsFromRays.ymin = Math.min(boundsFromRays.ymin, -yMax * 1.25);
@@ -906,26 +928,29 @@ function openRaysModalForCombo(combo, title) {
 
   if (els.raysQuality) {
     const q = Number(els.raysQuality.value);
-    state.raysView.quality = Number.isFinite(q) ? q : 1.0;
+    state.raysView.quality = Number.isFinite(q) ? q : 3.0;
   }
 
   renderRaysModal();
   renderOverridesUI(combo);
 }
 
-/* ---------- Shape preview + overrides UI ---------- */
+/* ---------- Overrides UI ---------- */
 function renderShapeSvg(shapeId) {
   const s = shapeById(shapeId).id;
   const stroke = '#7aa7ff';
   const fill = 'rgba(122,167,255,0.18)';
   let path = '';
+
+  // Update preview SVGs to use industry canonical ids
   if (s === 'pcx') path = 'M6,2 L20,2 Q34,11 20,20 L6,20 Z';
-  else if (s === 'bcx') path = 'M10,2 Q2,11 10,20 L30,20 Q38,11 30,2 Z';
+  else if (s === 'dcx') path = 'M10,2 Q2,11 10,20 L30,20 Q38,11 30,2 Z';
   else if (s === 'pcv') path = 'M6,2 L26,2 Q14,11 26,20 L6,20 Z';
-  else if (s === 'bcv') path = 'M10,2 Q18,11 10,20 L30,20 Q22,11 30,2 Z';
-  else if (s === 'meniscus_pos') path = 'M10,2 Q2,11 10,20 L28,20 Q18,11 28,2 Z';
-  else if (s === 'meniscus_neg') path = 'M10,2 Q18,11 10,20 L28,20 Q38,11 28,2 Z';
+  else if (s === 'dcv') path = 'M10,2 Q18,11 10,20 L30,20 Q22,11 30,2 Z';
+  else if (s === 'pmn') path = 'M10,2 Q2,11 10,20 L28,20 Q18,11 28,2 Z';
+  else if (s === 'nmn') path = 'M10,2 Q18,11 10,20 L28,20 Q38,11 28,2 Z';
   else path = 'M6,2 L34,2 L34,20 L6,20 Z';
+
   return `
     <svg class="shapeSvg" viewBox="0 0 40 22" xmlns="http://www.w3.org/2000/svg">
       <path d="${path}" fill="${fill}" stroke="${stroke}" stroke-width="1.2"/>
@@ -940,7 +965,7 @@ function renderOverridesUI(combo) {
   els.lensOverrides.innerHTML = elements.map((e, idx) => {
     const ov = getOverride(e);
     const shapeChips = SHAPES.map(s => {
-      const active = s.id === ov.shapeId ? 'shapeChip--active' : '';
+      const active = s.id === canonicalShapeId(ov.shapeId) ? 'shapeChip--active' : '';
       return `
         <div class="shapeChip ${active}" data-ov-shape="${escapeHtml(s.id)}" data-ov-idx="${idx}">
           ${renderShapeSvg(s.id)}
@@ -1011,6 +1036,7 @@ function renderOverridesUI(combo) {
             <small>Used for ray bends.</small>
           </label>
         </div>
+
         <div class="shapeRow">
           ${shapeChips}
         </div>
@@ -1018,7 +1044,6 @@ function renderOverridesUI(combo) {
     `;
   }).join('');
 
-  // wire events
   els.lensOverrides.querySelectorAll('select[data-ov-mat]').forEach(sel => {
     sel.addEventListener('change', () => {
       const idx = Number(sel.getAttribute('data-ov-mat'));
@@ -1096,10 +1121,361 @@ function renderOverridesUI(combo) {
   });
 }
 
-/* ---------- The rest of the file (computeAndRender, downloads, modals, etc.) ---------- */
-/* NOTE: unchanged sections were omitted here previously in your project; for safety, you should keep
-   your existing remaining logic below this point if you already have it. */
+/* ---------- Download helpers ---------- */
+function downloadBlob(filename, content, mime) {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 250);
+}
 
+function buildCsvFromItems(items) {
+  const header = [
+    'name','diameterMm','focalMm','mat','shape','flip','teMm','coating','useLensmaker','R1Mm','R2Mm','customN','note'
+  ].join(',');
+
+  function csvEscape(v) {
+    const s = String(v ?? '');
+    if (s.includes('"') || s.includes(',') || s.includes('\n') || s.includes('\r')) {
+      return '"' + s.replaceAll('"', '""') + '"';
+    }
+    return s;
+  }
+  function row(it) {
+    return [
+      it.name ?? '',
+      it.diameterMm ?? '',
+      it.focalMm ?? '',
+      it.mat ?? '',
+      it.shape ?? '',
+      it.flip ? 1 : 0,
+      it.teMm ?? '',
+      it.coating ?? '',
+      it.useLensmaker ? 1 : 0,
+      it.R1Mm ?? '',
+      it.R2Mm ?? '',
+      it.customN ?? '',
+      it.note ?? ''
+    ].map(csvEscape).join(',');
+  }
+  return [header, ...items.map(row)].join('\n') + '\n';
+}
+
+/* ---------- Save/Load API ---------- */
+async function loadFromServer() {
+  els.serverStatus.textContent = 'Loading...';
+  const res = await fetch('/api/catalogue');
+  const j = await res.json();
+  if (!j.ok) {
+    els.serverStatus.textContent = `Load failed: ${j.error || 'unknown error'}`;
+    return;
+  }
+  if (!j.exists || !j.payload) {
+    els.serverStatus.textContent = 'No saved catalogue on server yet.';
+    return;
+  }
+  if (typeof j.payload.catalogueText === 'string') {
+    els.catalogueText.value = j.payload.catalogueText;
+  } else if (Array.isArray(j.payload.items)) {
+    els.catalogueText.value = j.payload.items.map(it => {
+      const tokens = [];
+      if (it.mat) tokens.push(`mat=${it.mat}`);
+      if (it.shape) tokens.push(`shape=${it.shape}`);
+      if (it.flip) tokens.push(`flip=1`);
+      if (Number.isFinite(it.teMm)) tokens.push(`te=${it.teMm}`);
+      if (it.coating) tokens.push(`coat=${it.coating}`);
+      if (it.useLensmaker) tokens.push(`lensmaker=1`);
+      if (Number.isFinite(it.R1Mm)) tokens.push(`r1=${it.R1Mm}`);
+      if (Number.isFinite(it.R2Mm)) tokens.push(`r2=${it.R2Mm}`);
+      if (Number.isFinite(it.customN)) tokens.push(`n=${it.customN}`);
+      if (it.note) tokens.push(`note=${String(it.note).replaceAll(',', ';')}`);
+      return `${it.name}, ${it.diameterMm}, ${it.focalMm}${tokens.length ? ', ' + tokens.join(', ') : ''}`;
+    }).join('\n') + '\n';
+  }
+
+  if (j.payload && j.payload.overrides && typeof j.payload.overrides === 'object') {
+    try {
+      userOverrides.clear();
+      for (const [k, v] of Object.entries(j.payload.overrides)) userOverrides.set(k, v);
+      saveOverridesToStorage(userOverrides);
+    } catch {
+      // ignore
+    }
+  }
+
+  els.serverStatus.textContent = `Loaded. savedAt=${j.savedAtIso || 'unknown'}`;
+  computeAndRender();
+}
+
+function catalogueTextToItems(text) {
+  const parsed = parseCatalogue(text);
+  const ok = parsed.filter(x => x.ok);
+  return ok.map(x => {
+    const cd = x.catalogueDefaults || {};
+    return {
+      name: x.name,
+      diameterMm: x.Dmm,
+      focalMm: x.fmm,
+      mat: cd.materialId || null,
+      shape: canonicalShapeId(cd.shapeId || null),
+      flip: !!cd.flip,
+      teMm: Number.isFinite(cd.edgeThicknessMm) ? cd.edgeThicknessMm : null,
+      coating: cd.coating || null,
+      useLensmaker: !!cd.useLensmaker,
+      R1Mm: Number.isFinite(cd.R1Mm) ? cd.R1Mm : null,
+      R2Mm: Number.isFinite(cd.R2Mm) ? cd.R2Mm : null,
+      customN: Number.isFinite(cd.customN) ? cd.customN : null,
+      note: null
+    };
+  });
+}
+
+async function saveToServer() {
+  els.serverStatus.textContent = 'Saving...';
+  const password = String(els.savePassword.value || '');
+  const includeOv = !!(els.includeOverrides && els.includeOverrides.checked);
+  const payload = {
+    catalogueText: String(els.catalogueText.value || ''),
+    items: catalogueTextToItems(String(els.catalogueText.value || '')),
+    overrides: includeOv ? Object.fromEntries(userOverrides.entries()) : null
+  };
+
+  const res = await fetch('/api/catalogue', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ password, payload })
+  });
+  const j = await res.json();
+  if (!j.ok) {
+    els.serverStatus.textContent = `Save failed: ${j.error || 'unknown error'}`;
+    return;
+  }
+  els.serverStatus.textContent = `Saved. savedAt=${j.savedAtIso} (${j.files.json}, ${j.files.csv})`;
+}
+
+/* ---------- Builder ---------- */
+function buildCatalogueLineFromBuilder() {
+  const warnings = [];
+  const name = String(els.bName.value || '').trim() || '(unnamed lens)';
+  const mat = String(els.bMat.value || '').trim();
+  const D = Number(els.bD.value);
+  const f = Number(els.bF.value);
+  const shape = canonicalShapeId(String(els.bShape.value || '').trim());
+  const flip = String(els.bFlip.value || '0') === '1';
+  const te = Number(els.bTe.value);
+  const coat = String(els.bCoat.value || '').trim();
+  const n = Number(els.bN.value);
+  const notes = String(els.bNotes.value || '').trim();
+
+  if (!Number.isFinite(D) || D <= 0) warnings.push('Missing/invalid diameter. You must measure/confirm it.');
+  if (!Number.isFinite(f) || f === 0) warnings.push('Missing/invalid focal length. You must measure/confirm it.');
+  if (!mat) warnings.push('Material not specified. Safe default: leave unknown.');
+  if (!shape) warnings.push('Shape not specified. Safe default: leave unknown.');
+  if (!Number.isFinite(te)) warnings.push('Edge thickness not specified. Safe default: omit te (or assume 2.0mm for drawing).');
+  if (mat === 'custom' && !Number.isFinite(n)) warnings.push('Material is custom but n is not set.');
+
+  const tokens = [];
+  if (mat) tokens.push(`mat=${mat}`);
+  if (shape) tokens.push(`shape=${shape}`);
+  if (flip) tokens.push(`flip=1`);
+  if (Number.isFinite(te)) tokens.push(`te=${te}`);
+  if (coat) tokens.push(`coat=${coat.replaceAll(',', ';')}`);
+  if (mat === 'custom' && Number.isFinite(n)) tokens.push(`n=${n}`);
+  if (notes) tokens.push(`note=${notes.replaceAll(',', ';')}`);
+
+  const line = `${name}, ${Number.isFinite(D) ? D : ''}, ${Number.isFinite(f) ? f : ''}${tokens.length ? ', ' + tokens.join(', ') : ''}`.trim();
+
+  els.builderWarnings.innerHTML = warnings.length
+    ? `<strong>Warnings:</strong><br/>${warnings.map(w => escapeHtml(w)).join('<br/>')}`
+    : 'No warnings.';
+  els.builtLine.value = line;
+  return line;
+}
+
+/* ---------- Modal wiring ---------- */
+function openModal(modalEl) {
+  modalEl.setAttribute('aria-hidden', 'false');
+  document.body.classList.add('modalOpen');
+}
+function closeModal(modalEl) {
+  modalEl.setAttribute('aria-hidden', 'true');
+  const raysOpen = els.raysModal && els.raysModal.getAttribute('aria-hidden') === 'false';
+  const helpOpen = els.helpModal && els.helpModal.getAttribute('aria-hidden') === 'false';
+  if (!raysOpen && !helpOpen) document.body.classList.remove('modalOpen');
+}
+function closeRaysModal() {
+  els.raysModal.setAttribute('aria-hidden', 'true');
+  state.activeCombo = null;
+  state.raysView.baseBounds = null;
+  state.raysView.viewBounds = null;
+  state.raysView.dragging = false;
+  state.raysView.dragStart = null;
+
+  const helpOpen = els.helpModal && els.helpModal.getAttribute('aria-hidden') === 'false';
+  if (!helpOpen) document.body.classList.remove('modalOpen');
+}
+
+if (els.raysModal) {
+  els.raysModal.addEventListener('click', (e) => {
+    const t = e.target;
+    if (t && t.getAttribute && t.getAttribute('data-close') === '1') closeRaysModal();
+  });
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      if (els.raysModal.getAttribute('aria-hidden') === 'false') closeRaysModal();
+      if (els.helpModal.getAttribute('aria-hidden') === 'false') closeModal(els.helpModal);
+    }
+  });
+}
+if (els.helpModal) {
+  els.helpModal.addEventListener('click', (e) => {
+    const t = e.target;
+    if (t && t.getAttribute && t.getAttribute('data-close') === '1') closeModal(els.helpModal);
+  });
+}
+if (els.openHelpBtn) els.openHelpBtn.addEventListener('click', () => openModal(els.helpModal));
+
+/* ---------- CAD controls wiring ---------- */
+function raysZoomBy(factor) {
+  if (!state.raysView.viewBounds || !els.raysCanvas) return;
+  const c = boundsCenter(state.raysView.viewBounds);
+  state.raysView.viewBounds = zoomBoundsAboutPoint(state.raysView.viewBounds, factor, c.cx, c.cy);
+  renderRaysModal();
+}
+if (els.raysZoomInBtn) els.raysZoomInBtn.addEventListener('click', () => raysZoomBy(1.25));
+if (els.raysZoomOutBtn) els.raysZoomOutBtn.addEventListener('click', () => raysZoomBy(1 / 1.25));
+if (els.raysResetBtn) els.raysResetBtn.addEventListener('click', () => raysResetView());
+if (els.raysFitBtn) els.raysFitBtn.addEventListener('click', () => raysFitView());
+
+if (els.raysQuality) {
+  els.raysQuality.addEventListener('change', () => {
+    const q = Number(els.raysQuality.value);
+    state.raysView.quality = Number.isFinite(q) ? q : 3.0;
+    renderRaysModal();
+  });
+}
+
+if (els.raysCanvas) {
+  els.raysCanvas.addEventListener('wheel', (e) => {
+    if (!state.raysView.viewBounds) return;
+    e.preventDefault();
+
+    const rect = els.raysCanvas.getBoundingClientRect();
+    const px = (e.clientX - rect.left) * (els.raysCanvas.width / rect.width);
+    const py = (e.clientY - rect.top) * (els.raysCanvas.height / rect.height);
+
+    const world = canvasPointToWorld(state.raysView.viewBounds, els.raysCanvas, px, py);
+    const zoomFactor = e.deltaY < 0 ? 1.15 : (1 / 1.15);
+
+    state.raysView.viewBounds = zoomBoundsAboutPoint(state.raysView.viewBounds, zoomFactor, world.x, world.y);
+    renderRaysModal();
+  }, { passive: false });
+
+  els.raysCanvas.addEventListener('mousedown', (e) => {
+    if (!state.raysView.viewBounds) return;
+    state.raysView.dragging = true;
+    const rect = els.raysCanvas.getBoundingClientRect();
+    const px = (e.clientX - rect.left) * (els.raysCanvas.width / rect.width);
+    const py = (e.clientY - rect.top) * (els.raysCanvas.height / rect.height);
+    state.raysView.dragStart = { px, py, bounds: cloneBounds(state.raysView.viewBounds) };
+  });
+
+  window.addEventListener('mousemove', (e) => {
+    if (!state.raysView.dragging || !state.raysView.dragStart || !state.raysView.viewBounds) return;
+
+    const rect = els.raysCanvas.getBoundingClientRect();
+    const px = (e.clientX - rect.left) * (els.raysCanvas.width / rect.width);
+    const py = (e.clientY - rect.top) * (els.raysCanvas.height / rect.height);
+
+    const start = state.raysView.dragStart;
+    const b0 = start.bounds;
+
+    const wmmPerPx = (b0.xmax - b0.xmin) / els.raysCanvas.width;
+    const hmmPerPx = (b0.ymax - b0.ymin) / els.raysCanvas.height;
+
+    const dxPx = px - start.px;
+    const dyPx = py - start.py;
+
+    const dxWorld = -dxPx * wmmPerPx;
+    const dyWorld = +dyPx * hmmPerPx;
+
+    state.raysView.viewBounds = panBounds(b0, dxWorld, dyWorld);
+    renderRaysModal();
+  });
+
+  window.addEventListener('mouseup', () => {
+    state.raysView.dragging = false;
+    state.raysView.dragStart = null;
+  });
+
+  els.raysCanvas.addEventListener('dblclick', () => {
+    raysResetView();
+  });
+}
+
+/* ---------- Copy JSON ---------- */
+if (els.copyJsonBtn) {
+  els.copyJsonBtn.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(String(els.exportJson.value || ''));
+      els.copyJsonStatus.textContent = 'Copied.';
+      setTimeout(() => { els.copyJsonStatus.textContent = ''; }, 1200);
+    } catch {
+      els.exportJson.focus();
+      els.exportJson.select();
+      els.copyJsonStatus.textContent = 'Select + copy manually.';
+      setTimeout(() => { els.copyJsonStatus.textContent = ''; }, 1800);
+    }
+  });
+}
+
+/* ---------- Download buttons ---------- */
+if (els.downloadJsonBtn) {
+  els.downloadJsonBtn.addEventListener('click', () => {
+    const text = String(els.catalogueText.value || '');
+    const items = catalogueTextToItems(text);
+    const includeOv = !!(els.includeOverrides && els.includeOverrides.checked);
+    const overridesObj = includeOv ? Object.fromEntries(userOverrides.entries()) : null;
+    const payload = {
+      version: 1,
+      exportedAtIso: new Date().toISOString(),
+      catalogueText: text,
+      items,
+      overrides: overridesObj
+    };
+    downloadBlob('catalogue.json', JSON.stringify(payload, null, 2), 'application/json');
+  });
+}
+
+if (els.downloadCsvBtn) {
+  els.downloadCsvBtn.addEventListener('click', () => {
+    const text = String(els.catalogueText.value || '');
+    const items = catalogueTextToItems(text);
+    const csv = buildCsvFromItems(items);
+    downloadBlob('catalogue.csv', csv, 'text/csv');
+  });
+}
+
+/* ---------- Save/Load buttons ---------- */
+if (els.loadFromServerBtn) els.loadFromServerBtn.addEventListener('click', () => loadFromServer());
+if (els.saveToServerBtn) els.saveToServerBtn.addEventListener('click', () => saveToServer());
+
+/* ---------- Builder buttons ---------- */
+if (els.buildLineBtn) els.buildLineBtn.addEventListener('click', () => buildCatalogueLineFromBuilder());
+if (els.appendLineBtn) {
+  els.appendLineBtn.addEventListener('click', () => {
+    const line = buildCatalogueLineFromBuilder();
+    els.catalogueText.value = String(els.catalogueText.value || '').trimEnd() + '\n' + line + '\n';
+    computeAndRender();
+  });
+}
+
+/* ---------- UI rendering (main page) ---------- */
 function renderOutputs(model) {
   const rows = [];
   rows.push({ k: 'Stock focal length f₀', v: `${model.f0.toFixed(2)} mm` });
@@ -1238,360 +1614,6 @@ function buildExportJson(model) {
   };
 }
 
-/* ---------- Download helpers ---------- */
-function downloadBlob(filename, content, mime) {
-  const blob = new Blob([content], { type: mime });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 250);
-}
-
-function buildCsvFromItems(items) {
-  const header = [
-    'name','diameterMm','focalMm','mat','shape','flip','teMm','coating','useLensmaker','R1Mm','R2Mm','customN','note'
-  ].join(',');
-
-  function csvEscape(v) {
-    const s = String(v ?? '');
-    if (s.includes('"') || s.includes(',') || s.includes('\n') || s.includes('\r')) {
-      return '"' + s.replaceAll('"', '""') + '"';
-    }
-    return s;
-  }
-  function row(it) {
-    return [
-      it.name ?? '',
-      it.diameterMm ?? '',
-      it.focalMm ?? '',
-      it.mat ?? '',
-      it.shape ?? '',
-      it.flip ? 1 : 0,
-      it.teMm ?? '',
-      it.coating ?? '',
-      it.useLensmaker ? 1 : 0,
-      it.R1Mm ?? '',
-      it.R2Mm ?? '',
-      it.customN ?? '',
-      it.note ?? ''
-    ].map(csvEscape).join(',');
-  }
-  return [header, ...items.map(row)].join('\n') + '\n';
-}
-
-/* ---------- Save/Load API ---------- */
-async function loadFromServer() {
-  els.serverStatus.textContent = 'Loading...';
-  const res = await fetch('/api/catalogue');
-  const j = await res.json();
-  if (!j.ok) {
-    els.serverStatus.textContent = `Load failed: ${j.error || 'unknown error'}`;
-    return;
-  }
-  if (!j.exists || !j.payload) {
-    els.serverStatus.textContent = 'No saved catalogue on server yet.';
-    return;
-  }
-  if (typeof j.payload.catalogueText === 'string') {
-    els.catalogueText.value = j.payload.catalogueText;
-  } else if (Array.isArray(j.payload.items)) {
-    els.catalogueText.value = j.payload.items.map(it => {
-      const tokens = [];
-      if (it.mat) tokens.push(`mat=${it.mat}`);
-      if (it.shape) tokens.push(`shape=${it.shape}`);
-      if (it.flip) tokens.push(`flip=1`);
-      if (Number.isFinite(it.teMm)) tokens.push(`te=${it.teMm}`);
-      if (it.coating) tokens.push(`coat=${it.coating}`);
-      if (it.useLensmaker) tokens.push(`lensmaker=1`);
-      if (Number.isFinite(it.R1Mm)) tokens.push(`r1=${it.R1Mm}`);
-      if (Number.isFinite(it.R2Mm)) tokens.push(`r2=${it.R2Mm}`);
-      if (Number.isFinite(it.customN)) tokens.push(`n=${it.customN}`);
-      if (it.note) tokens.push(`note=${String(it.note).replaceAll(',', ';')}`);
-      return `${it.name}, ${it.diameterMm}, ${it.focalMm}${tokens.length ? ', ' + tokens.join(', ') : ''}`;
-    }).join('\n') + '\n';
-  }
-
-  if (j.payload && j.payload.overrides && typeof j.payload.overrides === 'object') {
-    try {
-      userOverrides.clear();
-      for (const [k, v] of Object.entries(j.payload.overrides)) userOverrides.set(k, v);
-      saveOverridesToStorage(userOverrides);
-    } catch {
-      // ignore
-    }
-  }
-
-  els.serverStatus.textContent = `Loaded. savedAt=${j.savedAtIso || 'unknown'}`;
-  computeAndRender();
-}
-
-function catalogueTextToItems(text) {
-  const parsed = parseCatalogue(text);
-  const ok = parsed.filter(x => x.ok);
-  return ok.map(x => {
-    const cd = x.catalogueDefaults || {};
-    return {
-      name: x.name,
-      diameterMm: x.Dmm,
-      focalMm: x.fmm,
-      mat: cd.materialId || null,
-      shape: cd.shapeId || null,
-      flip: !!cd.flip,
-      teMm: Number.isFinite(cd.edgeThicknessMm) ? cd.edgeThicknessMm : null,
-      coating: cd.coating || null,
-      useLensmaker: !!cd.useLensmaker,
-      R1Mm: Number.isFinite(cd.R1Mm) ? cd.R1Mm : null,
-      R2Mm: Number.isFinite(cd.R2Mm) ? cd.R2Mm : null,
-      customN: Number.isFinite(cd.customN) ? cd.customN : null,
-      note: null
-    };
-  });
-}
-
-async function saveToServer() {
-  els.serverStatus.textContent = 'Saving...';
-  const password = String(els.savePassword.value || '');
-  const includeOv = !!(els.includeOverrides && els.includeOverrides.checked);
-  const payload = {
-    catalogueText: String(els.catalogueText.value || ''),
-    items: catalogueTextToItems(String(els.catalogueText.value || '')),
-    overrides: includeOv ? Object.fromEntries(userOverrides.entries()) : null
-  };
-
-  const res = await fetch('/api/catalogue', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ password, payload })
-  });
-  const j = await res.json();
-  if (!j.ok) {
-    els.serverStatus.textContent = `Save failed: ${j.error || 'unknown error'}`;
-    return;
-  }
-  els.serverStatus.textContent = `Saved. savedAt=${j.savedAtIso} (${j.files.json}, ${j.files.csv})`;
-}
-
-/* ---------- Builder ---------- */
-function buildCatalogueLineFromBuilder() {
-  const warnings = [];
-  const name = String(els.bName.value || '').trim() || '(unnamed lens)';
-  const mat = String(els.bMat.value || '').trim();
-  const D = Number(els.bD.value);
-  const f = Number(els.bF.value);
-  const shape = String(els.bShape.value || '').trim();
-  const flip = String(els.bFlip.value || '0') === '1';
-  const te = Number(els.bTe.value);
-  const coat = String(els.bCoat.value || '').trim();
-  const n = Number(els.bN.value);
-  const notes = String(els.bNotes.value || '').trim();
-
-  if (!Number.isFinite(D) || D <= 0) warnings.push('Missing/invalid diameter. You must measure/confirm it.');
-  if (!Number.isFinite(f) || f === 0) warnings.push('Missing/invalid focal length. You must measure/confirm it.');
-  if (!mat) warnings.push('Material not specified. Safe default: leave unknown.');
-  if (!shape) warnings.push('Shape not specified. Safe default: leave unknown.');
-  if (!Number.isFinite(te)) warnings.push('Edge thickness not specified. Safe default: omit te (or assume 2.0mm for drawing).');
-  if (mat === 'custom' && !Number.isFinite(n)) warnings.push('Material is custom but n is not set.');
-
-  const tokens = [];
-  if (mat) tokens.push(`mat=${mat}`);
-  if (shape) tokens.push(`shape=${shape}`);
-  if (flip) tokens.push(`flip=1`);
-  if (Number.isFinite(te)) tokens.push(`te=${te}`);
-  if (coat) tokens.push(`coat=${coat.replaceAll(',', ';')}`);
-  if (mat === 'custom' && Number.isFinite(n)) tokens.push(`n=${n}`);
-  if (notes) tokens.push(`note=${notes.replaceAll(',', ';')}`);
-
-  const line = `${name}, ${Number.isFinite(D) ? D : ''}, ${Number.isFinite(f) ? f : ''}${tokens.length ? ', ' + tokens.join(', ') : ''}`.trim();
-
-  els.builderWarnings.innerHTML = warnings.length
-    ? `<strong>Warnings:</strong><br/>${warnings.map(w => escapeHtml(w)).join('<br/>')}`
-    : 'No warnings.';
-  els.builtLine.value = line;
-  return line;
-}
-
-/* ---------- Modal wiring ---------- */
-function openModal(modalEl) {
-  modalEl.setAttribute('aria-hidden', 'false');
-  document.body.classList.add('modalOpen');
-}
-function closeModal(modalEl) {
-  modalEl.setAttribute('aria-hidden', 'true');
-  const raysOpen = els.raysModal && els.raysModal.getAttribute('aria-hidden') === 'false';
-  const helpOpen = els.helpModal && els.helpModal.getAttribute('aria-hidden') === 'false';
-  if (!raysOpen && !helpOpen) document.body.classList.remove('modalOpen');
-}
-function closeRaysModal() {
-  els.raysModal.setAttribute('aria-hidden', 'true');
-  state.activeCombo = null;
-  state.raysView.baseBounds = null;
-  state.raysView.viewBounds = null;
-  state.raysView.dragging = false;
-  state.raysView.dragStart = null;
-
-  const helpOpen = els.helpModal && els.helpModal.getAttribute('aria-hidden') === 'false';
-  if (!helpOpen) document.body.classList.remove('modalOpen');
-}
-
-if (els.raysModal) {
-  els.raysModal.addEventListener('click', (e) => {
-    const t = e.target;
-    if (t && t.getAttribute && t.getAttribute('data-close') === '1') closeRaysModal();
-  });
-  window.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') {
-      if (els.raysModal.getAttribute('aria-hidden') === 'false') closeRaysModal();
-      if (els.helpModal.getAttribute('aria-hidden') === 'false') closeModal(els.helpModal);
-    }
-  });
-}
-if (els.helpModal) {
-  els.helpModal.addEventListener('click', (e) => {
-    const t = e.target;
-    if (t && t.getAttribute && t.getAttribute('data-close') === '1') closeModal(els.helpModal);
-  });
-}
-if (els.openHelpBtn) els.openHelpBtn.addEventListener('click', () => openModal(els.helpModal));
-
-/* ---------- CAD controls wiring ---------- */
-function raysZoomBy(factor) {
-  if (!state.raysView.viewBounds || !els.raysCanvas) return;
-  const c = boundsCenter(state.raysView.viewBounds);
-  state.raysView.viewBounds = zoomBoundsAboutPoint(state.raysView.viewBounds, factor, c.cx, c.cy);
-  renderRaysModal();
-}
-if (els.raysZoomInBtn) els.raysZoomInBtn.addEventListener('click', () => raysZoomBy(1.25));
-if (els.raysZoomOutBtn) els.raysZoomOutBtn.addEventListener('click', () => raysZoomBy(1 / 1.25));
-if (els.raysResetBtn) els.raysResetBtn.addEventListener('click', () => raysResetView());
-if (els.raysFitBtn) els.raysFitBtn.addEventListener('click', () => raysFitView());
-
-if (els.raysQuality) {
-  els.raysQuality.addEventListener('change', () => {
-    const q = Number(els.raysQuality.value);
-    state.raysView.quality = Number.isFinite(q) ? q : 1.0;
-    renderRaysModal();
-  });
-}
-
-if (els.raysCanvas) {
-  els.raysCanvas.addEventListener('wheel', (e) => {
-    if (!state.raysView.viewBounds) return;
-    e.preventDefault();
-
-    const rect = els.raysCanvas.getBoundingClientRect();
-    const px = (e.clientX - rect.left) * (els.raysCanvas.width / rect.width);
-    const py = (e.clientY - rect.top) * (els.raysCanvas.height / rect.height);
-
-    const world = canvasPointToWorld(state.raysView.viewBounds, els.raysCanvas, px, py);
-    const zoomFactor = e.deltaY < 0 ? 1.15 : (1 / 1.15);
-
-    state.raysView.viewBounds = zoomBoundsAboutPoint(state.raysView.viewBounds, zoomFactor, world.x, world.y);
-    renderRaysModal();
-  }, { passive: false });
-
-  els.raysCanvas.addEventListener('mousedown', (e) => {
-    if (!state.raysView.viewBounds) return;
-    state.raysView.dragging = true;
-    const rect = els.raysCanvas.getBoundingClientRect();
-    const px = (e.clientX - rect.left) * (els.raysCanvas.width / rect.width);
-    const py = (e.clientY - rect.top) * (els.raysCanvas.height / rect.height);
-    state.raysView.dragStart = { px, py, bounds: cloneBounds(state.raysView.viewBounds) };
-  });
-
-  window.addEventListener('mousemove', (e) => {
-    if (!state.raysView.dragging || !state.raysView.dragStart || !state.raysView.viewBounds) return;
-
-    const rect = els.raysCanvas.getBoundingClientRect();
-    const px = (e.clientX - rect.left) * (els.raysCanvas.width / rect.width);
-    const py = (e.clientY - rect.top) * (els.raysCanvas.height / rect.height);
-
-    const start = state.raysView.dragStart;
-    const b0 = start.bounds;
-
-    const wmmPerPx = (b0.xmax - b0.xmin) / els.raysCanvas.width;
-    const hmmPerPx = (b0.ymax - b0.ymin) / els.raysCanvas.height;
-
-    const dxPx = px - start.px;
-    const dyPx = py - start.py;
-
-    const dxWorld = -dxPx * wmmPerPx;
-    const dyWorld = +dyPx * hmmPerPx;
-
-    state.raysView.viewBounds = panBounds(b0, dxWorld, dyWorld);
-    renderRaysModal();
-  });
-
-  window.addEventListener('mouseup', () => {
-    state.raysView.dragging = false;
-    state.raysView.dragStart = null;
-  });
-
-  els.raysCanvas.addEventListener('dblclick', () => {
-    raysResetView();
-  });
-}
-
-/* ---------- Copy JSON ---------- */
-if (els.copyJsonBtn) {
-  els.copyJsonBtn.addEventListener('click', async () => {
-    try {
-      await navigator.clipboard.writeText(String(els.exportJson.value || ''));
-      els.copyJsonStatus.textContent = 'Copied.';
-      setTimeout(() => { els.copyJsonStatus.textContent = ''; }, 1200);
-    } catch {
-      els.exportJson.focus();
-      els.exportJson.select();
-      els.copyJsonStatus.textContent = 'Select + copy manually.';
-      setTimeout(() => { els.copyJsonStatus.textContent = ''; }, 1800);
-    }
-  });
-}
-
-/* ---------- Save/Load buttons ---------- */
-if (els.loadFromServerBtn) els.loadFromServerBtn.addEventListener('click', () => loadFromServer());
-if (els.saveToServerBtn) els.saveToServerBtn.addEventListener('click', () => saveToServer());
-
-/* ---------- Download buttons ---------- */
-if (els.downloadJsonBtn) {
-  els.downloadJsonBtn.addEventListener('click', () => {
-    const text = String(els.catalogueText.value || '');
-    const items = catalogueTextToItems(text);
-    const includeOv = !!(els.includeOverrides && els.includeOverrides.checked);
-    const overridesObj = includeOv ? Object.fromEntries(userOverrides.entries()) : null;
-    const payload = {
-      version: 1,
-      exportedAtIso: new Date().toISOString(),
-      catalogueText: text,
-      items,
-      overrides: overridesObj
-    };
-    downloadBlob('catalogue.json', JSON.stringify(payload, null, 2), 'application/json');
-  });
-}
-
-if (els.downloadCsvBtn) {
-  els.downloadCsvBtn.addEventListener('click', () => {
-    const text = String(els.catalogueText.value || '');
-    const items = catalogueTextToItems(text);
-    const csv = buildCsvFromItems(items);
-    downloadBlob('catalogue.csv', csv, 'text/csv');
-  });
-}
-
-/* ---------- Builder buttons ---------- */
-if (els.buildLineBtn) els.buildLineBtn.addEventListener('click', () => buildCatalogueLineFromBuilder());
-if (els.appendLineBtn) {
-  els.appendLineBtn.addEventListener('click', () => {
-    const line = buildCatalogueLineFromBuilder();
-    els.catalogueText.value = String(els.catalogueText.value || '').trimEnd() + '\n' + line + '\n';
-    computeAndRender();
-  });
-}
-
 /* ---------- Main compute ---------- */
 function computeAndRender() {
   readInputs();
@@ -1667,41 +1689,13 @@ function computeAndRender() {
 const HARDCODED_DB_TEXT =
 `# ZnSe CO2 focus lenses (catalogue defaults)
 # name, diameter(mm), focal(mm), tokens...
-ZnSe D20 f38.1, 20, 38.1, mat=znse, te=2.0, coat=none
-ZnSe D20 f50.8, 20, 50.8, mat=znse, te=2.0, coat=none
-ZnSe D20 f63.5, 20, 63.5, mat=znse, te=2.0, coat=none
-ZnSe D20 f76.2, 20, 76.2, mat=znse, te=2.0, coat=none
-ZnSe D20 f95.2, 20, 95.2, mat=znse, te=2.0, coat=none
-ZnSe D20 f101.6, 20, 101.6, mat=znse, te=2.0, coat=none
-ZnSe D20 f127, 20, 127, mat=znse, te=2.0, coat=none
-ZnSe D19.05 f38.1, 19.05, 38.1, mat=znse, te=2.0, coat=none
-ZnSe D19.05 f50.8, 19.05, 50.8, mat=znse, te=2.0, coat=none
-ZnSe D19.05 f63.5, 19.05, 63.5, mat=znse, te=2.0, coat=none
-ZnSe D19.05 f76.2, 19.05, 76.2, mat=znse, te=2.0, coat=none
-ZnSe D19.05 f95.2, 19.05, 95.2, mat=znse, te=2.0, coat=none
-ZnSe D19.05 f101.6, 19.05, 101.6, mat=znse, te=2.0, coat=none
-ZnSe D19.05 f127, 19.05, 127, mat=znse, te=2.0, coat=none
-ZnSe D18 f38.1, 18, 38.1, mat=znse, te=2.0, coat=none
-ZnSe D18 f50.8, 18, 50.8, mat=znse, te=2.0, coat=none
-ZnSe D18 f63.5, 18, 63.5, mat=znse, te=2.0, coat=none
-ZnSe D18 f76.2, 18, 76.2, mat=znse, te=2.0, coat=none
-ZnSe D18 f95.2, 18, 95.2, mat=znse, te=2.0, coat=none
-ZnSe D18 f101.6, 18, 101.6, mat=znse, te=2.0, coat=none
-ZnSe D18 f127, 18, 127, mat=znse, te=2.0, coat=none
-ZnSe D15 f38.1, 15, 38.1, mat=znse, te=2.0, coat=none
-ZnSe D15 f50.8, 15, 50.8, mat=znse, te=2.0, coat=none
-ZnSe D15 f63.5, 15, 63.5, mat=znse, te=2.0, coat=none
-ZnSe D15 f76.2, 15, 76.2, mat=znse, te=2.0, coat=none
-ZnSe D15 f95.2, 15, 95.2, mat=znse, te=2.0, coat=none
-ZnSe D15 f101.6, 15, 101.6, mat=znse, te=2.0, coat=none
-ZnSe D15 f127, 15, 127, mat=znse, te=2.0, coat=none
-ZnSe D12 f38.1, 12, 38.1, mat=znse, te=2.0, coat=none
-ZnSe D12 f50.8, 12, 50.8, mat=znse, te=2.0, coat=none
-ZnSe D12 f63.5, 12, 63.5, mat=znse, te=2.0, coat=none
-ZnSe D12 f76.2, 12, 76.2, mat=znse, te=2.0, coat=none
-ZnSe D12 f95.2, 12, 95.2, mat=znse, te=2.0, coat=none
-ZnSe D12 f101.6, 12, 101.6, mat=znse, te=2.0, coat=none
-ZnSe D12 f127, 12, 127, mat=znse, te=2.0, coat=none
+ZnSe D20 f38.1, 20, 38.1, mat=znse, te=2.0, coat=none, shape=pcx
+ZnSe D20 f50.8, 20, 50.8, mat=znse, te=2.0, coat=none, shape=pcx
+ZnSe D20 f63.5, 20, 63.5, mat=znse, te=2.0, coat=none, shape=pcx
+ZnSe D20 f76.2, 20, 76.2, mat=znse, te=2.0, coat=none, shape=pcx
+ZnSe D20 f95.2, 20, 95.2, mat=znse, te=2.0, coat=none, shape=pcx
+ZnSe D20 f101.6, 20, 101.6, mat=znse, te=2.0, coat=none, shape=pcx
+ZnSe D20 f127, 20, 127, mat=znse, te=2.0, coat=none, shape=pcx
 `;
 
 if (els.catalogueText && !els.catalogueText.value) {
