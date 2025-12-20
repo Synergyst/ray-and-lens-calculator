@@ -17,10 +17,7 @@ body{
   color:var(--text);
   background:var(--bg);
 }
-/* Prevent background scrolling while modal is open */
-body.modalOpen{
-  overflow:hidden;
-}
+body.modalOpen{ overflow:hidden; }
 .topbar{
   display:flex; align-items:flex-start; justify-content:space-between;
   gap:16px;
@@ -49,11 +46,7 @@ h1{ font-size:18px; margin:0 0 6px 0; }
   background:var(--panel);
   border-radius:12px;
 }
-.panel--flat{
-  border:none;
-  background:transparent;
-  padding:0;
-}
+.panel--flat{ border:none; background:transparent; padding:0; }
 .panel h2{ margin:0 0 10px 0; font-size:14px; }
 .grid2{ display:grid; grid-template-columns:1fr 1fr; gap:10px; }
 .field{ display:flex; flex-direction:column; gap:6px; }
@@ -147,12 +140,10 @@ h1{ font-size:18px; margin:0 0 6px 0; }
   font-size:12px;
   padding:10px 14px;
 }
-
 /* Modal */
 .modal{ position:fixed; inset:0; display:none; z-index:50; }
 .modal[aria-hidden="false"]{ display:block; }
 .modal__backdrop{ position:absolute; inset:0; background:rgba(0,0,0,0.55); }
-/* Scroll fixes */
 .modal{
   overflow:auto;
   -webkit-overflow-scrolling: touch;
@@ -172,6 +163,7 @@ h1{ font-size:18px; margin:0 0 6px 0; }
 .modal__panel--wide{ width:min(1320px, calc(100vw - 24px)); }
 .modal__top{ display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:10px; }
 .modal__title{ font-size:13px; }
+
 .rayCanvas{
   width:100%;
   height:auto;
@@ -180,8 +172,9 @@ h1{ font-size:18px; margin:0 0 6px 0; }
   background:#081019;
 }
 .rayCanvas--3d{
-  background:#060b12;
+  background: transparent;
 }
+
 .modalGrid{
   display:grid;
   grid-template-columns: 1.6fr 1fr;
@@ -232,11 +225,14 @@ h1{ font-size:18px; margin:0 0 6px 0; }
 .helpText h3{ font-size:13px; margin:14px 0 6px 0; }
 .helpText ul{ margin:6px 0 0 18px; color:var(--muted); }
 
-/* Dual viewport in rays modal */
+/* Dual viewport */
 .dualViewport{
   display:grid;
   grid-template-columns: 1fr 1fr;
   gap:12px;
+}
+.dualViewport--stack{
+  grid-template-columns: 1fr;
 }
 .dualViewport__label{
   font-size:11px;

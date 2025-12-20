@@ -1,7 +1,7 @@
 {
-  "name": "ray-and-lens-calculator",
+  "name": "lwir-lens-catalogue-optimiser-proxy",
   "version": "1.0.0",
-  "description": "Local-first LWIR lens matcher: catalogue optimiser + rays + overrides",
+  "description": "Local-first LWIR lens catalogue optimiser with thin-lens proxy rays + 2D blueprint + 3D revolve preview + overrides + save/load",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"

@@ -3,10 +3,8 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>LWIR Lens Matcher — Catalogue Optimiser + Rays (Proxy)</title>
+  <title>LWIR Lens Catalogue Optimiser — Thin‑Lens Proxy Rays + 2D/3D Preview</title>
   <link rel="stylesheet" href="/styles.css" />
-
-  <!-- Browser-native fix for bare module specifiers used by three/examples -->
   <script type="importmap">
   {
     "imports": {
@@ -19,15 +17,15 @@
 <body>
   <header class="topbar">
     <div class="topbar__left">
-      <h1>LWIR Lens Matcher — Catalogue Optimiser + Rays (Proxy)</h1>
+      <h1>LWIR Lens Catalogue Optimiser — Thin‑Lens Proxy Rays + 2D/3D Preview</h1>
       <p class="subtitle">
-        Dense local-first tool: catalogue + optimiser + blueprint rays + per-element overrides + save/load.
+        Local-first tool: catalogue + combo optimiser + proxy ray/blueprint preview + per-element overrides + save/load.
       </p>
     </div>
     <div
       class="topbar__right"
       id="statusPill"
-      title="Proxy mode: thin-lens-ish preview; not full surface ray tracing. Shape codes (PCX/PCV/DCX/DCV/PMN/NMN) are industry shorthand used by suppliers/software; formal standards focus on drawings/tolerances rather than acronyms."
+      title="Proxy mode: thin-lens per-element ray-bend preview + 3D revolve preview. Not full surface ray tracing."
     >
       Proxy mode
     </div>
@@ -238,7 +236,7 @@
     <div class="modal__backdrop" data-close="1"></div>
     <div class="modal__panel modal__panel--wide" role="dialog" aria-modal="true" aria-label="Ray diagram">
       <div class="modal__top">
-        <div class="modal__title" id="raysTitle">Blueprint rays</div>
+        <div class="modal__title" id="raysTitle">Blueprint rays (thin‑lens proxy)</div>
         <div class="modal__actions">
           <button id="openHelpBtn" class="btn btn--ghost">Help</button>
           <button class="btn" data-close="1">Close</button>
@@ -247,14 +245,33 @@
 
       <div class="modalGrid">
         <div class="modalGrid__canvas">
-          <div class="dualViewport">
+          <div class="dualViewport dualViewport--stack">
             <div class="dualViewport__item">
-              <div class="dualViewport__label">2D blueprint + rays</div>
+              <div class="dualViewport__label">2D blueprint + rays (proxy)</div>
               <canvas id="raysCanvas" width="980" height="420" class="rayCanvas"></canvas>
             </div>
+
             <div class="dualViewport__item">
-              <div class="dualViewport__label">3D CAD view (revolved lens solids + rays plane)</div>
-              <canvas id="raysCanvas3d" width="980" height="420" class="rayCanvas rayCanvas--3d"></canvas>
+              <div class="dualViewport__label">3D revolve preview (lens solids)</div>
+              <canvas id="raysCanvas3d" width="980" height="520" class="rayCanvas rayCanvas--3d"></canvas>
+
+              <div class="rowBtns" style="margin-top:8px; flex-wrap:wrap;">
+                <label class="field" style="flex-direction:row; align-items:center; gap:10px; margin:0;">
+                  <input id="toggle3dRays" type="checkbox" checked />
+                  <span class="help" style="margin:0;">Show rays in 3D</span>
+                </label>
+                <label class="field" style="flex-direction:row; align-items:center; gap:10px; margin:0;">
+                  <input id="toggle3dRayPlane" type="checkbox" checked />
+                  <span class="help" style="margin:0;">Show ray plane (z=0) in 3D</span>
+                </label>
+                <div class="help" style="align-self:flex-end; margin-left:auto;">
+                  3D: Left=orbit • Middle=zoom • Right=pan
+                </div>
+              </div>
+
+              <div class="outHint">
+                3D view is derived from the 2D profile via <strong>revolve/lathe</strong>. Material shading is physically-inspired (not a real optical solver).
+              </div>
             </div>
           </div>
 
@@ -273,13 +290,8 @@
               </select>
             </label>
             <div class="help" style="align-self:flex-end;">
-              2D: Wheel=zoom • Drag=pan • Double‑click=reset<br/>
-              3D: Left=orbit • Middle=zoom • Right=pan
+              2D: Wheel=zoom • Drag=pan • Double‑click=reset
             </div>
-          </div>
-
-          <div class="outHint">
-            3D view is derived from the 2D profile via <strong>revolve/lathe</strong>. Material shading is physically-inspired (not full path tracing).
           </div>
         </div>
 
@@ -308,11 +320,7 @@
           This preview is a <strong>proxy</strong> (thin-lens per element). The shape/material selections adjust the effective power
           used for ray bending so you can see expected directional behaviour.
         </p>
-        <h3>Industry shorthand (not a formal ISO/ANSI naming standard)</h3>
-        <p>
-          These codes are <strong>industry conventions</strong> used by major suppliers and optical design software for quick filtering.
-          Formal standards focus on drawing/measurement tolerances rather than mandating acronyms.
-        </p>
+        <h3>Industry shorthand</h3>
         <ul>
           <li><strong>PCX</strong> — Plano‑convex (positive / converging)</li>
           <li><strong>PCV</strong> — Plano‑concave (negative / diverging)</li>
@@ -334,7 +342,7 @@
   </div>
 
   <footer class="footer">
-    <span>Local-first • Dense proxy optimiser</span>
+    <span>Local-first • catalogue optimiser • proxy rays + revolve preview</span>
   </footer>
 
   <script type="module" src="/app.js"></script>

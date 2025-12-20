@@ -1,7 +1,6 @@
 import { validateAndNormaliseInputs, renderGuardRails } from './js/ui/guardrails.js';
 import { drawRayDiagram, computeBoundsFromRays } from './js/render/rayCanvas.js';
 import { Lens3DViewport } from './js/render/lens3d.js';
-
 /* ---------- Pricing ---------- */
 const DIAMETER_PRICE_USD = new Map([
   [20, 25.04],
@@ -10,7 +9,6 @@ const DIAMETER_PRICE_USD = new Map([
   [15, 26.45],
   [12, 24.77]
 ]);
-
 function lookupPriceUsdByDiameter(dMm) {
   const tol = 1e-3;
   for (const [k, v] of DIAMETER_PRICE_USD.entries()) {
@@ -18,7 +16,6 @@ function lookupPriceUsdByDiameter(dMm) {
   }
   return null;
 }
-
 /* ---------- Materials + shapes (proxy) ---------- */
 const MATERIALS = [
   { id: 'znse', name: 'Zinc Selenide (ZnSe)', short: 'ZnSe', n: 2.40 },
@@ -32,7 +29,6 @@ const MATERIALS = [
   { id: 'soda_glass', name: 'Soda‑lime glass (Soda)', short: 'Soda', n: 1.52 },
   { id: 'custom', name: 'Custom (enter n)', short: 'Custom', n: 2.00 }
 ];
-
 const SHAPES = [
   { id: 'pcx', name: 'Plano‑convex (PCX)', short: 'PCX', powerSign: +1, powerFactor: 0.95 },
   { id: 'dcx', name: 'Double‑convex (DCX)', short: 'DCX', powerSign: +1, powerFactor: 0.85 },
@@ -41,7 +37,6 @@ const SHAPES = [
   { id: 'pmn', name: 'Positive meniscus (PMN)', short: 'PMN', powerSign: +1, powerFactor: 0.90 },
   { id: 'nmn', name: 'Negative meniscus (NMN)', short: 'NMN', powerSign: -1, powerFactor: 0.90 }
 ];
-
 function canonicalShapeId(id) {
   const s = String(id ?? '').toLowerCase();
   if (!s) return null;
@@ -58,24 +53,20 @@ function shapeById(id) {
 function materialById(id) {
   return MATERIALS.find(m => m.id === id) || MATERIALS[0];
 }
-
 /* ---------- Sorting ---------- */
 const sortStateByN = new Map(); // N -> { key, dir }
-
 /* ---------- UI ---------- */
 const els = {
   statusPill: document.getElementById('statusPill'),
   guardRails: document.getElementById('guardRails'),
   outputs: document.getElementById('outputs'),
   comboResults: document.getElementById('comboResults'),
-
   factoryFocalMm: document.getElementById('factoryFocalMm'),
   halfAngleDeg: document.getElementById('halfAngleDeg'),
   spacingMm: document.getElementById('spacingMm'),
   maxVignettePct: document.getElementById('maxVignettePct'),
   maxOdMm: document.getElementById('maxOdMm'),
   maxLengthMm: document.getElementById('maxLengthMm'),
-
   topK: document.getElementById('topK'),
   maxCatalogue: document.getElementById('maxCatalogue'),
   enableN2: document.getElementById('enableN2'),
@@ -86,17 +77,14 @@ const els = {
   exportJson: document.getElementById('exportJson'),
   copyJsonBtn: document.getElementById('copyJsonBtn'),
   copyJsonStatus: document.getElementById('copyJsonStatus'),
-
   loadFromServerBtn: document.getElementById('loadFromServerBtn'),
   saveToServerBtn: document.getElementById('saveToServerBtn'),
   savePassword: document.getElementById('savePassword'),
   serverStatus: document.getElementById('serverStatus'),
-
   downloadCsvBtn: document.getElementById('downloadCsvBtn'),
   downloadJsonBtn: document.getElementById('downloadJsonBtn'),
   includeOverrides: document.getElementById('includeOverrides'),
   loadHardcodedBtn: document.getElementById('loadHardcodedBtn'),
-
   bName: document.getElementById('bName'),
   bMat: document.getElementById('bMat'),
   bD: document.getElementById('bD'),
@@ -111,21 +99,22 @@ const els = {
   appendLineBtn: document.getElementById('appendLineBtn'),
   builderWarnings: document.getElementById('builderWarnings'),
   builtLine: document.getElementById('builtLine'),
-
   raysModal: document.getElementById('raysModal'),
   raysCanvas: document.getElementById('raysCanvas'),
   raysCanvas3d: document.getElementById('raysCanvas3d'),
   raysTitle: document.getElementById('raysTitle'),
   lensOverrides: document.getElementById('lensOverrides'),
-
   raysZoomInBtn: document.getElementById('raysZoomInBtn'),
   raysZoomOutBtn: document.getElementById('raysZoomOutBtn'),
   raysFitBtn: document.getElementById('raysFitBtn'),
   raysResetBtn: document.getElementById('raysResetBtn'),
   raysQuality: document.getElementById('raysQuality'),
-
   helpModal: document.getElementById('helpModal'),
-  openHelpBtn: document.getElementById('openHelpBtn')
+  openHelpBtn: document.getElementById('openHelpBtn'),
+
+  // NEW: 3D toggles
+  toggle3dRays: document.getElementById('toggle3dRays'),
+  toggle3dRayPlane: document.getElementById('toggle3dRayPlane')
 };
 
 const state = {
@@ -163,7 +152,6 @@ const state = {
     hasFitted: false
   }
 };
-
 const view3d = {
   instance: null,
   lastModel: null
@@ -174,6 +162,11 @@ function ensure3dViewport() {
   if (!view3d.instance) {
     view3d.instance = new Lens3DViewport(els.raysCanvas3d);
     view3d.instance.setInputEnabled(false);
+
+    // Apply toggle defaults (in case modal opens before first render)
+    if (els.toggle3dRays) view3d.instance.setShowRays(!!els.toggle3dRays.checked);
+    if (els.toggle3dRayPlane) view3d.instance.setShowRayPlane(!!els.toggle3dRayPlane.checked);
+
     window.addEventListener('resize', () => {
       if (!view3d.instance) return;
       if (els.raysModal && els.raysModal.getAttribute('aria-hidden') === 'false') {
@@ -218,7 +211,6 @@ function saveOverridesToStorage(map) {
   try { localStorage.setItem('lwirOverridesV2', JSON.stringify(Object.fromEntries(map.entries()))); } catch {}
 }
 const userOverrides = loadOverridesFromStorage();
-
 function makeGeneratedDefaults() {
   return {
     materialId: 'znse',
@@ -317,19 +309,16 @@ function parseCatalogue(text) {
     .split(/\r?\n/)
     .map(l => l.trim())
     .filter(l => l && !l.startsWith('#'));
-
   const parsed = [];
   for (let i = 0; i < lines.length; i++) {
     const raw = lines[i];
     const parts = raw.includes(',')
       ? raw.split(',').map(s => s.trim()).filter(Boolean)
       : raw.split(/\s+/).map(s => s.trim()).filter(Boolean);
-
     if (parts.length < 2) {
       parsed.push({ ok: false, line: i + 1, raw, err: 'Need at least: diameter, focalLength.' });
       continue;
     }
-
     const nums = parts.map(p => Number(p));
     let fIdx = -1, dIdx = -1;
     for (let j = parts.length - 1; j >= 0; j--) {
@@ -338,25 +327,20 @@ function parseCatalogue(text) {
         else { dIdx = j; break; }
       }
     }
-
     if (dIdx === -1 || fIdx === -1) {
       parsed.push({ ok: false, line: i + 1, raw, err: 'Could not find two numeric fields for D and f.' });
       continue;
     }
-
     const D = nums[dIdx];
     const f = nums[fIdx];
-
     if (!(D > 0) || f === 0) {
       parsed.push({ ok: false, line: i + 1, raw, err: 'Diameter must be >0 and focal must be non-zero.' });
       continue;
     }
-
     const name = (parts.slice(0, dIdx).join(' ') || `Line ${i + 1}`).trim();
     const tokenParts = parts.slice(fIdx + 1);
     const tokens = parseTokens(tokenParts);
     const catalogueDefaults = normaliseCatalogueDefaults(tokens);
-
     parsed.push({
       ok: true,
       line: i + 1,
@@ -368,7 +352,6 @@ function parseCatalogue(text) {
       catalogueDefaults
     });
   }
-
   return parsed;
 }
 
@@ -377,7 +360,6 @@ function computeCombo(combo, cfg) {
   const N = combo.length;
   let M = 1;
   const separations = [];
-
   for (let i = 0; i < N - 1; i++) {
     const f1 = combo[i].fmm;
     const f2 = combo[i + 1].fmm;
@@ -385,28 +367,22 @@ function computeCombo(combo, cfg) {
     M *= stageM;
     separations.push(Math.abs(f1) + Math.abs(f2));
   }
-
   const Mabs = Math.abs(M);
   const totalLength = separations.reduce((a, b) => a + b, 0);
   const minD = combo.reduce((m, l) => Math.min(m, l.Dmm), Infinity);
   const maxD = combo.reduce((m, l) => Math.max(m, l.Dmm), 0);
-
   const odFits = maxD <= cfg.maxOdMm;
   const caPass = minD >= cfg.reqCaAllowed;
   const lengthLimit = cfg.maxLengthMm > 0 ? cfg.maxLengthMm : 0;
   const lengthPass = lengthLimit === 0 ? true : totalLength <= lengthLimit;
-
   const caMargin = minD - cfg.reqCaAllowed;
   const lenMargin = lengthLimit === 0 ? 0 : (lengthLimit - totalLength);
-
   const prices = combo.map(l => (Number.isFinite(l.priceUsd) ? l.priceUsd : null));
   const totalCostUsd = prices.every(p => Number.isFinite(p))
     ? prices.reduce((a, b) => a + b, 0)
     : null;
-
   let status = 'PASS';
   if (!odFits || !caPass || !lengthPass) status = 'WARN';
-
   let score = 0;
   if (!odFits) score -= 100000 + (maxD - cfg.maxOdMm) * 500;
   if (!caPass) score -= 100000 + Math.abs(caMargin) * 500;
@@ -416,7 +392,6 @@ function computeCombo(combo, cfg) {
   score += Math.max(0, caMargin) * 50;
   score += (5 - N) * 5;
   if (Number.isFinite(totalCostUsd)) score -= totalCostUsd * 5;
-
   return {
     N,
     elements: combo.map(l => ({
@@ -468,7 +443,6 @@ function topPairsBeam(lenses, cfg, beamWidth) {
   }));
   beam.sort((a, b) => b.approx - a.approx);
   beam = beam.slice(0, Math.min(beamWidth, beam.length));
-
   const next = [];
   for (const node of beam) {
     const last = node.seq[0];
@@ -486,12 +460,10 @@ function topPairsBeam(lenses, cfg, beamWidth) {
       next.push({ seq: [last, cand], used, approx });
     }
   }
-
   next.sort((a, b) => b.approx - a.approx);
   const trimmed = next.slice(0, Math.min(beamWidth, next.length));
   const evaluated = trimmed.map(n => computeCombo(n.seq, cfg));
   evaluated.sort((a, b) => b.score - a.score);
-
   const out = [];
   const seen = new Set();
   for (const r of evaluated) {
@@ -505,16 +477,13 @@ function topPairsBeam(lenses, cfg, beamWidth) {
 }
 function topCombosBeam(lenses, N, cfg, beamWidth) {
   const allowRepeat = cfg.allowRepeat;
-
   let beam = lenses.map((l, idx) => ({
     seq: [l],
     used: allowRepeat ? null : new Set([idx]),
     approx: 0
   }));
-
   beam.sort((a, b) => (Math.abs(b.seq[0].fmm) * b.seq[0].Dmm) - (Math.abs(a.seq[0].fmm) * a.seq[0].Dmm));
   beam = beam.slice(0, beamWidth);
-
   for (let depth = 1; depth < N; depth++) {
     const next = [];
     for (const node of beam) {
@@ -536,10 +505,8 @@ function topCombosBeam(lenses, N, cfg, beamWidth) {
     next.sort((a, b) => b.approx - a.approx);
     beam = next.slice(0, beamWidth);
   }
-
   const evaluated = beam.map(n => computeCombo(n.seq, cfg));
   evaluated.sort((a, b) => b.score - a.score);
-
   const out = [];
   const seen = new Set();
   for (const r of evaluated) {
@@ -549,7 +516,6 @@ function topCombosBeam(lenses, N, cfg, beamWidth) {
     out.push(r);
     if (out.length >= cfg.topK) break;
   }
-
   return out;
 }
 
@@ -588,7 +554,6 @@ function effectiveFocalFromOverride(nominalF, ov) {
   const shape = shapeById(ov.shapeId);
   const mat = materialById(ov.materialId);
   const n = ov.materialId === 'custom' ? clamp(Number(ov.customN), 1.01, 6.0) : mat.n;
-
   if (ov.useLensmaker) {
     const R1 = Number(ov.R1Mm);
     const R2 = Number(ov.R2Mm);
@@ -602,7 +567,6 @@ function effectiveFocalFromOverride(nominalF, ov) {
       }
     }
   }
-
   const te = clamp(Number(ov.edgeThicknessMm), 0.1, 30);
   const thicknessFactor = 1 + (te - 2) * 0.01;
   const nFactor = 2.4 / n;
@@ -613,32 +577,25 @@ function effectiveFocalFromOverride(nominalF, ov) {
 function traceThinLensRays({ lenses, rayCount = 17, yMax = 6, xStart = -40, xEndPad = 80 }) {
   const rays = [];
   const colors = ['#7aa7ff', '#21c07a', '#f7b500', '#ff4d4d'];
-
   for (let i = 0; i < rayCount; i++) {
     const t = rayCount === 1 ? 0.5 : i / (rayCount - 1);
     const y0 = (t * 2 - 1) * yMax;
-
     let x = xStart;
     let y = y0;
     let slope = 0;
-
     const pts = [{ x, y }];
     let clipped = false;
-
     for (const L of lenses) {
       const dx = L.x - x;
       y = y + slope * dx;
       x = L.x;
       pts.push({ x, y });
-
       if (Math.abs(y) > L.apertureRadius) {
         clipped = true;
         break;
       }
-
       slope = slope - (y / L.fEff);
     }
-
     const xEnd = (lenses.length ? lenses[lenses.length - 1].x : 0) + xEndPad;
     if (!clipped) {
       const dx2 = xEnd - x;
@@ -646,10 +603,8 @@ function traceThinLensRays({ lenses, rayCount = 17, yMax = 6, xStart = -40, xEnd
       x = xEnd;
       pts.push({ x, y });
     }
-
     rays.push({ points: pts, color: colors[i % colors.length], thickness: 1.5, clipped });
   }
-
   return rays;
 }
 
@@ -665,14 +620,11 @@ function drawLensSilhouette(ctx, toPx, L, yTopMm, yBotMm) {
   const te = Number(L.edgeThicknessMm);
   const xLeftMm = L.x - te * 0.5;
   const xRightMm = L.x + te * 0.5;
-
   const shapeId = canonicalShapeId(L.shapeId || 'pcx') || 'pcx';
-
   let kFront = 0.70;
   let kBack = 0.70;
   let frontConvex = true;
   let backConvex = false;
-
   function setConvexityByShape() {
     switch (shapeId) {
       case 'pcx': frontConvex = true; backConvex = false; break;
@@ -690,10 +642,8 @@ function drawLensSilhouette(ctx, toPx, L, yTopMm, yBotMm) {
     else if (shapeId === 'dcx' || shapeId === 'dcv') { kFront = 0.70; kBack = 0.70; }
     else { kFront = 0.70; kBack = 0.70; }
   }
-
   setConvexityByShape();
   setBulgeDefaultsByShape();
-
   const r1 = Number.isFinite(L.R1Mm) ? L.R1Mm : null;
   const r2 = Number.isFinite(L.R2Mm) ? L.R2Mm : null;
   if (L.useLensmaker && r1 != null && r2 != null && Math.abs(r1) > 1e-6 && Math.abs(r2) > 1e-6) {
@@ -708,24 +658,20 @@ function drawLensSilhouette(ctx, toPx, L, yTopMm, yBotMm) {
     kFront = mapR(rf);
     kBack = mapR(rb);
   }
-
   const pTL = toPx(xLeftMm, yTopMm);
   const pTR = toPx(xRightMm, yTopMm);
   const pBR = toPx(xRightMm, yBotMm);
   const pBL = toPx(xLeftMm, yBotMm);
-
   const leftX = pTL[0];
   const rightX = pTR[0];
   const topY = Math.min(pTL[1], pTR[1]);
   const botY = Math.max(pBL[1], pBR[1]);
   const midY = (topY + botY) * 0.5;
-
   const w = Math.max(2, rightX - leftX);
   const bulgeF = w * 0.55 * kFront;
   const bulgeB = w * 0.55 * kBack;
   const fx = frontConvex ? (leftX - bulgeF) : (leftX + bulgeF);
   const bx = backConvex ? (rightX + bulgeB) : (rightX - bulgeB);
-
   ctx.beginPath();
   ctx.moveTo(leftX, topY);
   ctx.quadraticCurveTo(fx, midY, leftX, botY);
@@ -744,66 +690,51 @@ function drawBlueprintOverlay(canvas, model, blueprint) {
   const ctx = canvas.getContext('2d');
   const w = canvas.width;
   const h = canvas.height;
-
   const { xmin, xmax, ymin, ymax } = model.bounds;
   const padX = (xmax - xmin) * 0.08 || 10;
   const padY = (ymax - ymin) * 0.15 || 10;
-
   const sxmin = xmin - padX;
   const sxmax = xmax + padX;
   const symin = ymin - padY;
   const symax = ymax + padY;
-
   const scaleX = w / (sxmax - sxmin);
   const scaleY = h / (symax - symin);
   const scale = Math.min(scaleX, scaleY);
-
   const cx = (w - (sxmax - sxmin) * scale) * 0.5;
   const cy = (h - (symax - symin) * scale) * 0.5;
-
   function toPx(x, y) {
     const px = cx + (x - sxmin) * scale;
     const py = cy + (symax - y) * scale;
     return [px, py];
   }
-
   const dimY = symin + (symax - symin) * 0.10;
   const tick = (symax - symin) * 0.02;
   const canvasScale = getCanvasScale(canvas);
-
   ctx.save();
   ctx.lineWidth = 1 * canvasScale;
   ctx.strokeStyle = 'rgba(167,180,198,0.55)';
   ctx.fillStyle = 'rgba(232,238,247,0.85)';
   ctx.font = `${Math.round(12 * canvasScale)}px ui-monospace, Menlo, Consolas, monospace`;
-
-  // dims
   for (const d of blueprint.dims) {
     const [x1, y1] = toPx(d.x1, dimY);
     const [x2, y2] = toPx(d.x2, dimY);
-
     ctx.beginPath();
     ctx.moveTo(x1, y1);
     ctx.lineTo(x2, y2);
     ctx.stroke();
-
     const [tx1a, ty1a] = toPx(d.x1, dimY - tick);
     const [tx1b, ty1b] = toPx(d.x1, dimY + tick);
     const [tx2a, ty2a] = toPx(d.x2, dimY - tick);
     const [tx2b, ty2b] = toPx(d.x2, dimY + tick);
-
     ctx.beginPath();
     ctx.moveTo(tx1a, ty1a);
     ctx.lineTo(tx1b, ty1b);
     ctx.moveTo(tx2a, ty2a);
     ctx.lineTo(tx2b, ty2b);
     ctx.stroke();
-
     const label = d.label;
     ctx.fillText(label, (x1 + x2) * 0.5 - ctx.measureText(label).width * 0.5, y1 - 6 * canvasScale);
   }
-
-  // lens silhouettes
   ctx.strokeStyle = 'rgba(122,167,255,0.65)';
   ctx.fillStyle = 'rgba(122,167,255,0.10)';
   for (const L of blueprint.lenses) {
@@ -812,8 +743,6 @@ function drawBlueprintOverlay(canvas, model, blueprint) {
     ctx.fill();
     ctx.stroke();
   }
-
-  // Labels restored
   ctx.fillStyle = 'rgba(232,238,247,0.92)';
   const labelY1 = symax - (symax - symin) * 0.05;
   const labelY2 = symax - (symax - symin) * 0.095;
@@ -827,8 +756,6 @@ function drawBlueprintOverlay(canvas, model, blueprint) {
     ctx.fillText(tag, px1 - ctx.measureText(tag).width * 0.5, py1);
     ctx.fillText(xText, px2 - ctx.measureText(xText).width * 0.5, py2);
   });
-
-  // R labels
   ctx.fillStyle = 'rgba(167,180,198,0.88)';
   const rY = symin + (symax - symin) * 0.18;
   blueprint.lenses.forEach((L, i) => {
@@ -838,7 +765,6 @@ function drawBlueprintOverlay(canvas, model, blueprint) {
     const [px, py] = toPx(L.x, rY);
     ctx.fillText(txt, px - ctx.measureText(txt).width * 0.5, py);
   });
-
   ctx.restore();
 }
 
@@ -848,11 +774,9 @@ function buildLensLayoutFromCombo(combo) {
   const seps = combo.suggestedSeparationsMm || [];
   const lenses = [];
   let x = 0;
-
   for (let i = 0; i < elsArr.length; i++) {
     const e = elsArr[i];
     const ov = getOverride(e);
-
     lenses.push({
       x,
       D: e.diameterMm,
@@ -866,10 +790,8 @@ function buildLensLayoutFromCombo(combo) {
       R2Mm: Number(ov.R2Mm),
       flip: !!ov.flip
     });
-
     if (i < seps.length) x += seps[i];
   }
-
   return lenses;
 }
 
@@ -917,15 +839,12 @@ function setCanvasBackingResolution(canvas, cssW, cssH, quality) {
 /* ---------- Rays modal render ---------- */
 function renderRaysModal({ update3d = true } = {}) {
   if (!state.activeCombo) return;
-
   const combo = state.activeCombo;
   const lenses = buildLensLayoutFromCombo(combo);
   const yMax = Math.min(12, Math.max(3, lenses.reduce((m, L) => Math.max(m, L.apertureRadius), 0) * 0.8));
   const rays = traceThinLensRays({ lenses, rayCount: 17, yMax });
 
-  // Planes (restore labels if you want; drawRayDiagram currently has labels disabled internally, but we keep them here anyway)
   const planes = lenses.map((L, i) => ({ x: L.x, color: 'rgba(122,167,255,0.20)', label: `L${i + 1}` }));
-
   const boundsFromRays = computeBoundsFromRays(rays);
   boundsFromRays.ymin = Math.min(boundsFromRays.ymin, -yMax * 1.25);
   boundsFromRays.ymax = Math.max(boundsFromRays.ymax, +yMax * 1.25);
@@ -944,7 +863,6 @@ function renderRaysModal({ update3d = true } = {}) {
   const cssW = els.raysCanvas.getBoundingClientRect().width || 980;
   const cssH = 420;
   setCanvasBackingResolution(els.raysCanvas, cssW, cssH, state.raysView.quality);
-
   drawRayDiagram(els.raysCanvas, model2d);
 
   const dims = [];
@@ -958,9 +876,13 @@ function renderRaysModal({ update3d = true } = {}) {
     if (v3) {
       v3.resize();
       view3d.lastModel = { lenses, rays, bounds: model2d.bounds };
+
+      // Apply toggles (safe defaults if elements absent)
+      if (els.toggle3dRays) v3.setShowRays(!!els.toggle3dRays.checked);
+      if (els.toggle3dRayPlane) v3.setShowRayPlane(!!els.toggle3dRayPlane.checked);
+
       v3.setModel({ lenses, rays });
 
-      // Fit only once per modal open unless user requests
       if (!state.view3d.hasFitted) {
         v3.fitToModel(model2d.bounds);
         state.view3d.hasFitted = true;
@@ -974,14 +896,8 @@ function raysResetView2d() {
   state.raysView.viewBounds = cloneBounds(state.raysView.baseBounds);
   renderRaysModal({ update3d: false });
 }
-
-function raysFitView2d() {
-  raysResetView2d();
-}
-
-// keep button semantics: Fit/Reset buttons now act on BOTH, but only if hovered, otherwise apply to 2D (safe default)
+function raysFitView2d() { raysResetView2d(); }
 function raysFitButton() {
-  // If hovering 3D, fit 3D. Always fit 2D too.
   raysFitView2d();
   const v3 = ensure3dViewport();
   if (v3 && view3d.lastModel && state.raysView.hover3d) v3.fitToModel(view3d.lastModel.bounds);
@@ -1011,13 +927,19 @@ function openRaysModalForCombo(combo, title) {
   }
 
   const v3 = ensure3dViewport();
-  if (v3) v3.setInputEnabled(false);
+  if (v3) {
+    v3.setInputEnabled(false);
+    if (els.toggle3dRays) v3.setShowRays(!!els.toggle3dRays.checked);
+    if (els.toggle3dRayPlane) v3.setShowRayPlane(!!els.toggle3dRayPlane.checked);
+  }
 
   renderRaysModal({ update3d: true });
   renderOverridesUI(combo);
 }
 
 /* ---------- Overrides UI ---------- */
+/* (UNCHANGED from your current file below this point) */
+
 function renderShapeSvg(shapeId) {
   const s = shapeById(shapeId).id;
   const stroke = '#7aa7ff';
@@ -1037,7 +959,6 @@ function renderShapeSvg(shapeId) {
     </svg>
   `;
 }
-
 function renderOverridesUI(combo) {
   const elements = combo.elements;
   els.lensOverrides.innerHTML = elements.map((e, idx) => {
@@ -1051,7 +972,6 @@ function renderOverridesUI(combo) {
         </div>
       `;
     }).join('');
-
     return `
       <div class="ovItem">
         <div class="ovTitle">
@@ -1113,7 +1033,6 @@ function renderOverridesUI(combo) {
       </div>
     `;
   }).join('');
-
   els.lensOverrides.querySelectorAll('select[data-ov-mat]').forEach(sel => {
     sel.addEventListener('change', () => {
       const idx = Number(sel.getAttribute('data-ov-mat'));
@@ -1196,12 +1115,10 @@ function downloadBlob(filename, content, mime) {
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 250);
 }
-
 function buildCsvFromItems(items) {
   const header = [
     'name','diameterMm','focalMm','mat','shape','flip','teMm','coating','useLensmaker','R1Mm','R2Mm','customN','note'
   ].join(',');
-
   function csvEscape(v) {
     const s = String(v ?? '');
     if (s.includes('"') || s.includes(',') || s.includes('\n') || s.includes('\r')) {
@@ -1209,7 +1126,6 @@ function buildCsvFromItems(items) {
     }
     return s;
   }
-
   function row(it) {
     return [
       it.name ?? '',
@@ -1227,27 +1143,22 @@ function buildCsvFromItems(items) {
       it.note ?? ''
     ].map(csvEscape).join(',');
   }
-
   return [header, ...items.map(row)].join('\n') + '\n';
 }
 
 /* ---------- Save/Load API ---------- */
 async function loadFromServer() {
   els.serverStatus.textContent = 'Loading...';
-
   const res = await fetch('/api/catalogue');
   const j = await res.json();
-
   if (!j.ok) {
     els.serverStatus.textContent = `Load failed: ${j.error || 'unknown error'}`;
     return;
   }
-
   if (!j.exists || !j.payload) {
     els.serverStatus.textContent = 'No saved catalogue on server yet.';
     return;
   }
-
   if (typeof j.payload.catalogueText === 'string' && j.payload.catalogueText.trim().length) {
     els.catalogueText.value = j.payload.catalogueText;
   } else if (Array.isArray(j.payload.items)) {
@@ -1266,7 +1177,6 @@ async function loadFromServer() {
       return `${it.name}, ${it.diameterMm}, ${it.focalMm}${tokens.length ? ', ' + tokens.join(', ') : ''}`;
     }).join('\n') + '\n';
   }
-
   if (j.payload && j.payload.overrides && typeof j.payload.overrides === 'object') {
     try {
       userOverrides.clear();
@@ -1274,15 +1184,12 @@ async function loadFromServer() {
       saveOverridesToStorage(userOverrides);
     } catch {}
   }
-
   els.serverStatus.textContent = `Loaded. savedAt=${j.savedAtIso || 'unknown'}`;
   computeAndRender();
 }
-
 function catalogueTextToItems(text) {
   const parsed = parseCatalogue(text);
   const ok = parsed.filter(x => x.ok);
-
   return ok.map(x => {
     const cd = x.catalogueDefaults || {};
     const shape = canonicalShapeId(cd.shapeId);
@@ -1303,31 +1210,25 @@ function catalogueTextToItems(text) {
     };
   });
 }
-
 async function saveToServer() {
   els.serverStatus.textContent = 'Saving...';
-
   const password = String(els.savePassword.value || '');
   const includeOv = !!(els.includeOverrides && els.includeOverrides.checked);
-
   const payload = {
     catalogueText: String(els.catalogueText.value || ''),
     items: catalogueTextToItems(String(els.catalogueText.value || '')),
     overrides: includeOv ? Object.fromEntries(userOverrides.entries()) : null
   };
-
   const res = await fetch('/api/catalogue', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ password, payload })
   });
-
   const j = await res.json();
   if (!j.ok) {
     els.serverStatus.textContent = `Save failed: ${j.error || 'unknown error'}`;
     return;
   }
-
   els.serverStatus.textContent = `Saved. savedAt=${j.savedAtIso} (${j.files.json}, ${j.files.csv})`;
 }
 
@@ -1344,14 +1245,12 @@ function buildCatalogueLineFromBuilder() {
   const coat = String(els.bCoat.value || '').trim();
   const n = Number(els.bN.value);
   const notes = String(els.bNotes.value || '').trim();
-
   if (!Number.isFinite(D) || D <= 0) warnings.push('Missing/invalid diameter. You must measure/confirm it.');
   if (!Number.isFinite(f) || f === 0) warnings.push('Missing/invalid focal length. You must measure/confirm it.');
   if (!mat) warnings.push('Material not specified. Safe default: leave unknown.');
   if (!shape) warnings.push('Shape not specified. Safe default: leave unknown.');
   if (!Number.isFinite(te)) warnings.push('Edge thickness not specified. Safe default: omit te (or assume 2.0mm for drawing).');
   if (mat === 'custom' && !Number.isFinite(n)) warnings.push('Material is custom but n is not set.');
-
   const tokens = [];
   if (mat) tokens.push(`mat=${mat}`);
   if (shape) tokens.push(`shape=${shape}`);
@@ -1360,13 +1259,10 @@ function buildCatalogueLineFromBuilder() {
   if (coat) tokens.push(`coat=${coat.replaceAll(',', ';')}`);
   if (mat === 'custom' && Number.isFinite(n)) tokens.push(`n=${n}`);
   if (notes) tokens.push(`note=${notes.replaceAll(',', ';')}`);
-
   const line = `${name}, ${Number.isFinite(D) ? D : ''}, ${Number.isFinite(f) ? f : ''}${tokens.length ? ', ' + tokens.join(', ') : ''}`.trim();
-
   els.builderWarnings.innerHTML = warnings.length
     ? `<strong>Warnings:</strong><br/>${warnings.map(w => escapeHtml(w)).join('<br/>')}`
     : 'No warnings.';
-
   els.builtLine.value = line;
   return line;
 }
@@ -1393,14 +1289,11 @@ function closeRaysModal() {
   state.raysView.hover2d = false;
   state.raysView.hover3d = false;
   state.view3d.hasFitted = false;
-
   const v3 = ensure3dViewport();
   if (v3) v3.setInputEnabled(false);
-
   const helpOpen = els.helpModal && els.helpModal.getAttribute('aria-hidden') === 'false';
   if (!helpOpen) document.body.classList.remove('modalOpen');
 }
-
 if (els.raysModal) {
   els.raysModal.addEventListener('click', (e) => {
     const t = e.target;
@@ -1420,6 +1313,20 @@ if (els.helpModal) {
   });
 }
 if (els.openHelpBtn) els.openHelpBtn.addEventListener('click', () => openModal(els.helpModal));
+
+/* ---------- NEW: 3D toggle wiring ---------- */
+if (els.toggle3dRays) {
+  els.toggle3dRays.addEventListener('change', () => {
+    const v3 = ensure3dViewport();
+    if (v3) v3.setShowRays(!!els.toggle3dRays.checked);
+  });
+}
+if (els.toggle3dRayPlane) {
+  els.toggle3dRayPlane.addEventListener('change', () => {
+    const v3 = ensure3dViewport();
+    if (v3) v3.setShowRayPlane(!!els.toggle3dRayPlane.checked);
+  });
+}
 
 /* ---------- Hover gating: only active viewport responds ---------- */
 if (els.raysCanvas) {
@@ -1446,12 +1353,10 @@ function raysZoomBy2d(factor) {
   state.raysView.viewBounds = zoomBoundsAboutPoint(state.raysView.viewBounds, factor, c.cx, c.cy);
   renderRaysModal({ update3d: false });
 }
-
 if (els.raysZoomInBtn) els.raysZoomInBtn.addEventListener('click', () => raysZoomBy2d(1.25));
 if (els.raysZoomOutBtn) els.raysZoomOutBtn.addEventListener('click', () => raysZoomBy2d(1 / 1.25));
 if (els.raysResetBtn) els.raysResetBtn.addEventListener('click', () => raysResetButton());
 if (els.raysFitBtn) els.raysFitBtn.addEventListener('click', () => raysFitButton());
-
 if (els.raysQuality) {
   els.raysQuality.addEventListener('change', () => {
     const q = Number(els.raysQuality.value);
@@ -1459,15 +1364,12 @@ if (els.raysQuality) {
     renderRaysModal({ update3d: true });
   });
 }
-
 if (els.raysCanvas) {
   els.raysCanvas.addEventListener('wheel', (e) => {
     if (!state.raysView.viewBounds) return;
     if (!state.raysView.hover2d) return;
-
     e.preventDefault();
     e.stopPropagation();
-
     const rect = els.raysCanvas.getBoundingClientRect();
     const px = (e.clientX - rect.left) * (els.raysCanvas.width / rect.width);
     const py = (e.clientY - rect.top) * (els.raysCanvas.height / rect.height);
@@ -1476,48 +1378,36 @@ if (els.raysCanvas) {
     state.raysView.viewBounds = zoomBoundsAboutPoint(state.raysView.viewBounds, zoomFactor, world.x, world.y);
     renderRaysModal({ update3d: false });
   }, { passive: false });
-
   els.raysCanvas.addEventListener('pointerdown', (e) => {
     if (!state.raysView.viewBounds) return;
     if (!state.raysView.hover2d) return;
-
     e.preventDefault();
     e.stopPropagation();
-
     state.raysView.dragging = true;
     state.raysView.dragPointerId = e.pointerId;
     els.raysCanvas.setPointerCapture(e.pointerId);
-
     const rect = els.raysCanvas.getBoundingClientRect();
     const px = (e.clientX - rect.left) * (els.raysCanvas.width / rect.width);
     const py = (e.clientY - rect.top) * (els.raysCanvas.height / rect.height);
     state.raysView.dragStart = { px, py, bounds: cloneBounds(state.raysView.viewBounds) };
   });
-
   els.raysCanvas.addEventListener('pointermove', (e) => {
     if (!state.raysView.dragging || state.raysView.dragPointerId !== e.pointerId) return;
     if (!state.raysView.dragStart || !state.raysView.viewBounds) return;
-
     e.preventDefault();
     e.stopPropagation();
-
     const rect = els.raysCanvas.getBoundingClientRect();
     const px = (e.clientX - rect.left) * (els.raysCanvas.width / rect.width);
     const py = (e.clientY - rect.top) * (els.raysCanvas.height / rect.height);
-
     const start = state.raysView.dragStart;
     const b0 = start.bounds;
-
     const wmmPerPx = (b0.xmax - b0.xmin) / els.raysCanvas.width;
     const hmmPerPx = (b0.ymax - b0.ymin) / els.raysCanvas.height;
-
     const dxPx = px - start.px;
     const dyPx = py - start.py;
-
     state.raysView.viewBounds = panBounds(b0, -dxPx * wmmPerPx, +dyPx * hmmPerPx);
     renderRaysModal({ update3d: false });
   });
-
   function endDrag2d(e) {
     if (!state.raysView.dragging) return;
     if (e && e.pointerId != null && state.raysView.dragPointerId != null && e.pointerId !== state.raysView.dragPointerId) return;
@@ -1525,10 +1415,8 @@ if (els.raysCanvas) {
     state.raysView.dragPointerId = null;
     state.raysView.dragStart = null;
   }
-
   els.raysCanvas.addEventListener('pointerup', (e) => { e.preventDefault(); e.stopPropagation(); endDrag2d(e); });
   els.raysCanvas.addEventListener('pointercancel', (e) => { e.preventDefault(); e.stopPropagation(); endDrag2d(e); });
-
   els.raysCanvas.addEventListener('dblclick', (e) => {
     if (!state.raysView.hover2d) return;
     e.preventDefault();
@@ -1605,7 +1493,6 @@ function renderOutputs(model) {
   rows.push({ k: 'Max OD you can fit', v: `${model.maxOdMm.toFixed(2)} mm` });
   rows.push({ k: 'Max total combo length', v: model.maxLengthMm > 0 ? `${model.maxLengthMm.toFixed(0)} mm` : 'disabled' });
   rows.push({ k: 'Catalogue lenses parsed', v: `${model.catalogueOk}/${model.catalogueTotal}` });
-
   els.outputs.innerHTML = `
     <table class="outTable"><tbody>
       ${rows.map(r => `<tr><td class="k">${escapeHtml(r.k)}</td><td class="v">${escapeHtml(r.v)}</td></tr>`).join('')}
@@ -1633,7 +1520,6 @@ function renderComboResults(containerEl, model) {
     const arrow = active ? (st.dir === 'asc' ? ' ▲' : ' ▼') : '';
     return `<th data-n="${N}" data-key="${escapeHtml(key)}" style="cursor:pointer;">${escapeHtml(label)}${arrow}</th>`;
   }
-
   const sections = model.blocks.map(block => {
     const { N } = block;
     const results = sortResultsForN(N, block.results);
@@ -1682,9 +1568,7 @@ function renderComboResults(containerEl, model) {
       </div>
     `;
   });
-
   containerEl.innerHTML = sections.join('');
-
   containerEl.querySelectorAll('th[data-n][data-key]').forEach(thEl => {
     thEl.addEventListener('click', () => {
       const N = Number(thEl.getAttribute('data-n'));
@@ -1698,7 +1582,6 @@ function renderComboResults(containerEl, model) {
       renderComboResults(containerEl, model);
     });
   });
-
   containerEl.querySelectorAll('button[data-see-rays="1"]').forEach(btn => {
     btn.addEventListener('click', () => {
       const N = Number(btn.getAttribute('data-n'));
@@ -1708,14 +1591,14 @@ function renderComboResults(containerEl, model) {
       const resultsSorted = sortResultsForN(N, block.results);
       const combo = resultsSorted[i];
       if (!combo) return;
-      openRaysModalForCombo(combo, `Blueprint + rays: N=${N} • M≈${combo.magnificationProxy.toFixed(3)}×`);
+      openRaysModalForCombo(combo, `Blueprint + proxy rays: N=${N} • M≈${combo.magnificationProxy.toFixed(3)}×`);
     });
   });
 }
 
 function buildExportJson(model) {
   return {
-    meta: { model: 'catalogue-optimiser-proxy', generatedAtIso: new Date().toISOString() },
+    meta: { model: 'lwir-lens-catalogue-optimiser-proxy', generatedAtIso: new Date().toISOString() },
     inputs: {
       stockFocalMm: model.f0,
       fieldHalfAngleDeg: model.halfAngleDeg,
@@ -1734,32 +1617,24 @@ function buildExportJson(model) {
 /* ---------- Main compute ---------- */
 function computeAndRender() {
   readInputs();
-
   state.inputs.camera.factoryFocalMm = clamp(state.inputs.camera.factoryFocalMm, 1, 200);
   state.inputs.sim.halfAngleDeg = clamp(state.inputs.sim.halfAngleDeg, 0.1, 45);
   state.inputs.attachment.spacingMm = clamp(state.inputs.attachment.spacingMm, 0, 2000);
-
   state.inputs.calculator.maxVignettePct = clamp(state.inputs.calculator.maxVignettePct, 0, 90);
   state.inputs.calculator.maxOdMm = clamp(state.inputs.calculator.maxOdMm, 1, 5000);
   state.inputs.calculator.maxLengthMm = clamp(state.inputs.calculator.maxLengthMm, 0, 20000);
   state.inputs.calculator.topK = clamp(state.inputs.calculator.topK, 1, 50);
   state.inputs.calculator.maxCatalogue = clamp(state.inputs.calculator.maxCatalogue, 10, 5000);
-
   state.inputs.attachment.enable = false;
-
   const { inputs, messages } = validateAndNormaliseInputs(state.inputs);
   state.inputs = inputs;
-
   const req = computeRequiredCaProxy(inputs.attachment.spacingMm, inputs.sim.halfAngleDeg, inputs.calculator.maxVignettePct);
   const parsed = parseCatalogue(inputs.calculator.catalogueText);
-
   const bad = parsed.filter(x => !x.ok);
   let ok = parsed.filter(x => x.ok);
-
   if (ok.length > inputs.calculator.maxCatalogue) ok = ok.slice(0, inputs.calculator.maxCatalogue);
   ok = ok.filter(l => l.Dmm <= inputs.calculator.maxOdMm * 2);
   ok.sort((a, b) => (Math.abs(b.fmm) * b.Dmm) - (Math.abs(a.fmm) * a.Dmm));
-
   const calcMsgs = [];
   if (bad.length) {
     calcMsgs.push({
@@ -1769,9 +1644,7 @@ function computeAndRender() {
       fix: 'Use: name?, D, f, optional tokens like mat=znse, shape=pcx, te=2.'
     });
   }
-
   renderGuardRails(els.guardRails, [...messages, ...calcMsgs]);
-
   const cfg = {
     reqCaAllowed: req.dAllowed,
     maxOdMm: inputs.calculator.maxOdMm,
@@ -1779,14 +1652,11 @@ function computeAndRender() {
     topK: inputs.calculator.topK,
     allowRepeat: inputs.calculator.allowRepeat
   };
-
   const blocks = [];
   const beamWidth = ok.length <= 200 ? 250 : 180;
-
   if (inputs.calculator.enableN2) blocks.push({ N: 2, results: topPairs(ok, cfg) });
   if (inputs.calculator.enableN3) blocks.push({ N: 3, results: topCombosBeam(ok, 3, cfg, beamWidth) });
   if (inputs.calculator.enableN4) blocks.push({ N: 4, results: topCombosBeam(ok, 4, cfg, Math.max(120, Math.floor(beamWidth * 0.7))) });
-
   const model = {
     f0: inputs.camera.factoryFocalMm,
     halfAngleDeg: inputs.sim.halfAngleDeg,
@@ -1800,11 +1670,10 @@ function computeAndRender() {
     catalogueOk: ok.length,
     blocks
   };
-
   renderOutputs(model);
   renderComboResults(els.comboResults, model);
   els.exportJson.value = JSON.stringify(buildExportJson(model), null, 2);
-  setStatus('Proxy mode');
+  setStatus('Proxy optimiser');
 }
 
 /* ---------- Defaults ---------- */
@@ -1819,7 +1688,6 @@ ZnSe D20 f95.2, 20, 95.2, mat=znse, te=2.0, coat=none, shape=pcx
 ZnSe D20 f101.6, 20, 101.6, mat=znse, te=2.0, coat=none, shape=pcx
 ZnSe D20 f127, 20, 127, mat=znse, te=2.0, coat=none, shape=pcx
 `;
-
 if (els.catalogueText && !els.catalogueText.value) {
   els.catalogueText.value = HARDCODED_DB_TEXT;
 }
@@ -1841,7 +1709,6 @@ for (const el of [
   el.addEventListener('input', () => computeAndRender());
   el.addEventListener('change', () => computeAndRender());
 }
-
 computeAndRender();
 
 // Try to auto-load server catalogue on startup

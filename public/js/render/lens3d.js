@@ -3,35 +3,110 @@ import { OrbitControls } from '/vendor/three/examples/jsm/controls/OrbitControls
 
 function clamp(n, a, b) { return Math.min(b, Math.max(a, n)); }
 
+/**
+ * Build a small procedural environment so transmissive materials have something
+ * to refract/reflect (no external HDR dependency).
+ */
+function buildProceduralEnv(renderer) {
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  pmrem.compileEquirectangularShader();
+
+  const scene = new THREE.Scene();
+
+  // Dark "room"
+  const room = new THREE.Mesh(
+    new THREE.BoxGeometry(2000, 1200, 2000),
+    new THREE.MeshStandardMaterial({
+      color: 0x0b0f14,
+      roughness: 1.0,
+      metalness: 0.0,
+      side: THREE.BackSide
+    })
+  );
+  scene.add(room);
+
+  function panel({ pos, rot, size, intensity, color }) {
+    const m = new THREE.Mesh(
+      new THREE.PlaneGeometry(size[0], size[1]),
+      new THREE.MeshStandardMaterial({
+        color: 0x000000,
+        emissive: new THREE.Color(color),
+        emissiveIntensity: intensity,
+        roughness: 1.0,
+        metalness: 0.0,
+        side: THREE.DoubleSide
+      })
+    );
+    m.position.set(pos[0], pos[1], pos[2]);
+    m.rotation.set(rot[0], rot[1], rot[2]);
+    return m;
+  }
+
+  // Key / fill / rim emitter panels to produce recognizable highlights.
+  scene.add(panel({ pos: [+420, +240, +220], rot: [0, -Math.PI * 0.35, 0], size: [560, 360], intensity: 6.0, color: 0xbfd7ff }));
+  scene.add(panel({ pos: [-520, +140, -260], rot: [0, +Math.PI * 0.25, 0], size: [600, 420], intensity: 3.4, color: 0xaec6ff }));
+  scene.add(panel({ pos: [0, +260, -560], rot: [0, 0, 0], size: [820, 520], intensity: 2.6, color: 0xffffff }));
+
+  const rt = pmrem.fromScene(scene, 0.04);
+  const envMap = rt.texture;
+
+  pmrem.dispose();
+  return { envMap, rt };
+}
+
 function materialPreset(materialId) {
+  // Visual presets for a believable "lens" look in the viewport.
+  // Note: These are NOT spectral LWIR renders; just pleasing glass appearance.
   switch (materialId) {
-    case 'znse': return { color: 0xffd27a, ior: 2.40, transmission: 0.92, roughness: 0.06, thickness: 10, attColor: 0xffd79a, attDist: 140 };
-    case 'ge': return { color: 0x2b2b2b, ior: 4.00, transmission: 0.60, roughness: 0.10, thickness: 14, attColor: 0x0f0f10, attDist: 60 };
-    case 'si': return { color: 0x3a3a3a, ior: 3.42, transmission: 0.55, roughness: 0.10, thickness: 12, attColor: 0x111214, attDist: 70 };
-    case 'gaas': return { color: 0x4a3b36, ior: 3.30, transmission: 0.62, roughness: 0.10, thickness: 12, attColor: 0x1a1412, attDist: 80 };
-    case 'caf2': return { color: 0xeaf3ff, ior: 1.40, transmission: 0.96, roughness: 0.03, thickness: 10, attColor: 0xdcecff, attDist: 220 };
-    case 'sapphire': return { color: 0xeaf2ff, ior: 1.70, transmission: 0.94, roughness: 0.04, thickness: 10, attColor: 0xe3efff, attDist: 180 };
-    case 'fused_silica': return { color: 0xf4fbff, ior: 1.45, transmission: 0.97, roughness: 0.03, thickness: 10, attColor: 0xeaf7ff, attDist: 260 };
-    case 'bk7': return { color: 0xf2fbff, ior: 1.517, transmission: 0.96, roughness: 0.04, thickness: 10, attColor: 0xe8f6ff, attDist: 240 };
-    case 'soda_glass': return { color: 0xf2fbff, ior: 1.52, transmission: 0.95, roughness: 0.06, thickness: 10, attColor: 0xe6f3ff, attDist: 220 };
-    default: return { color: 0xf2fbff, ior: 1.8, transmission: 0.94, roughness: 0.06, thickness: 10, attColor: 0xeaf7ff, attDist: 200 };
+    case 'soda_glass':
+      // Soda-lime: clear with slight green absorption (classic bottle tint)
+      return { ior: 1.52, transmission: 0.99, roughness: 0.03, thickness: 18, attColor: 0xcfffe0, attDist: 520, envIntensity: 1.35 };
+    case 'bk7':
+      return { ior: 1.517, transmission: 0.99, roughness: 0.02, thickness: 18, attColor: 0xf2fbff, attDist: 800, envIntensity: 1.35 };
+    case 'fused_silica':
+      return { ior: 1.45, transmission: 0.995, roughness: 0.015, thickness: 18, attColor: 0xf4fbff, attDist: 1000, envIntensity: 1.35 };
+    case 'caf2':
+      return { ior: 1.40, transmission: 0.995, roughness: 0.015, thickness: 18, attColor: 0xeaf3ff, attDist: 1000, envIntensity: 1.35 };
+    case 'sapphire':
+      return { ior: 1.70, transmission: 0.99, roughness: 0.02, thickness: 18, attColor: 0xeaf2ff, attDist: 900, envIntensity: 1.30 };
+    case 'znse':
+      // ZnSe: transparent with warm/yellow absorption
+      return { ior: 2.40, transmission: 0.985, roughness: 0.03, thickness: 22, attColor: 0xffc46a, attDist: 260, envIntensity: 1.15 };
+    case 'gaas':
+      // In visible, GaAs is dark; keep some transmission so it still reads as a "lens" in UI
+      return { ior: 3.30, transmission: 0.35, roughness: 0.06, thickness: 24, attColor: 0x2a201b, attDist: 130, envIntensity: 1.0 };
+    case 'si':
+      return { ior: 3.42, transmission: 0.25, roughness: 0.06, thickness: 24, attColor: 0x101214, attDist: 100, envIntensity: 1.0 };
+    case 'ge':
+      return { ior: 4.00, transmission: 0.22, roughness: 0.07, thickness: 26, attColor: 0x0f0f10, attDist: 80, envIntensity: 0.95 };
+    default:
+      return { ior: 1.8, transmission: 0.97, roughness: 0.05, thickness: 18, attColor: 0xffffff, attDist: 650, envIntensity: 1.1 };
   }
 }
 
-function makeGlassMaterial(p) {
+function makeGlassMaterial(preset, envMap) {
   return new THREE.MeshPhysicalMaterial({
-    color: new THREE.Color(p.color),
+    color: 0xffffff,
     metalness: 0.0,
-    roughness: p.roughness,
-    transmission: p.transmission,
-    thickness: p.thickness,
-    ior: p.ior,
+    roughness: preset.roughness,
+    transmission: preset.transmission,
+    thickness: preset.thickness,
+    ior: preset.ior,
     transparent: true,
     opacity: 1.0,
+
+    // Specular / clearcoat to feel polished
     specularIntensity: 1.0,
     specularColor: new THREE.Color(0xffffff),
-    attenuationColor: new THREE.Color(p.attColor),
-    attenuationDistance: p.attDist
+    clearcoat: 1.0,
+    clearcoatRoughness: Math.min(0.25, preset.roughness + 0.02),
+
+    // Absorption tint (Beer-Lambert approximation)
+    attenuationColor: new THREE.Color(preset.attColor),
+    attenuationDistance: preset.attDist,
+
+    envMap,
+    envMapIntensity: preset.envIntensity
   });
 }
 
@@ -53,6 +128,7 @@ function buildProfile({ D, te, shapeId, bulgeFront = 0.7, bulgeBack = 0.7, seg =
   const bulgeScale = 0.55;
   const bulgeF = te * bulgeScale * bulgeFront;
   const bulgeB = te * bulgeScale * bulgeBack;
+
   const xFctrl = frontConvex ? (xL - bulgeF) : (xL + bulgeF);
   const xBctrl = backConvex ? (xR + bulgeB) : (xR - bulgeB);
 
@@ -86,53 +162,84 @@ export class Lens3DViewport {
   constructor(canvas) {
     this.canvas = canvas;
 
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
-    this.renderer.setClearColor(0x060b12, 1);
+    this.renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: true,
+      alpha: true,
+      powerPreference: 'high-performance'
+    });
+
+    this.renderer.physicallyCorrectLights = true;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.0;
+    this.renderer.toneMappingExposure = 1.15;
+
+    // Transparent background
+    this.renderer.setClearColor(0x000000, 0);
 
     this.scene = new THREE.Scene();
+
+    // Environment for reflections/refraction
+    const { envMap, rt } = buildProceduralEnv(this.renderer);
+    this._envRT = rt;
+    this.scene.environment = envMap;
+
     this.camera = new THREE.PerspectiveCamera(45, 1, 0.1, 50000);
     this.camera.position.set(220, 140, 220);
 
     this.controls = new OrbitControls(this.camera, canvas);
-
-    // Fusion-ish:
-    // Orbit: LMB, Pan: RMB, Zoom: wheel
     this.controls.mouseButtons = {
       LEFT: THREE.MOUSE.ROTATE,
       MIDDLE: THREE.MOUSE.DOLLY,
       RIGHT: THREE.MOUSE.PAN
     };
-
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.08;
     this.controls.screenSpacePanning = true;
     this.controls.target.set(0, 0, 0);
 
-    this.scene.add(new THREE.HemisphereLight(0xbfd7ff, 0x0b0f14, 0.9));
-
-    const dir = new THREE.DirectionalLight(0xffffff, 1.1);
+    // Lights
+    this.scene.add(new THREE.HemisphereLight(0xbfd7ff, 0x0b0f14, 0.60));
+    const dir = new THREE.DirectionalLight(0xffffff, 2.2);
     dir.position.set(300, 400, 260);
     this.scene.add(dir);
-
-    const fill = new THREE.DirectionalLight(0xaec6ff, 0.35);
+    const fill = new THREE.DirectionalLight(0xaec6ff, 0.9);
     fill.position.set(-320, 220, -260);
     this.scene.add(fill);
 
+    // Helpers
     const grid = new THREE.GridHelper(500, 50, 0x223044, 0x182233);
     grid.position.y = -0.001;
     this.scene.add(grid);
-    this.scene.add(new THREE.AxesHelper(60));
+
+    // Always-available center axis (x-axis) line. This stays even if rays are hidden.
+    this.axisLine = new THREE.Line(
+      new THREE.BufferGeometry(),
+      new THREE.LineBasicMaterial({ color: 0xa7b4c6, transparent: true, opacity: 0.55 })
+    );
+    this.scene.add(this.axisLine);
+
+    // Optional rays plane (z=0 visualization)
+    this.raysPlane = new THREE.Mesh(
+      new THREE.PlaneGeometry(800, 300, 1, 1),
+      new THREE.MeshBasicMaterial({ color: 0x7aa7ff, transparent: true, opacity: 0.06, side: THREE.DoubleSide, depthWrite: false })
+    );
+    this.raysPlane.rotation.x = 0; // plane lies in XY by default
+    this.raysPlane.position.set(0, 0, 0);
+    this.scene.add(this.raysPlane);
 
     this.lensGroup = new THREE.Group();
     this.raysGroup = new THREE.Group();
     this.scene.add(this.lensGroup);
     this.scene.add(this.raysGroup);
 
-    this.inputEnabled = true;
+    // default visibility
+    this._showRays = true;
+    this._showRayPlane = true;
+    this.raysGroup.visible = true;
+    this.raysPlane.visible = true;
 
+    this.inputEnabled = true;
     this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
     this.resize();
@@ -145,6 +252,16 @@ export class Lens3DViewport {
     this.controls.enableZoom = !!enabled;
     this.controls.enablePan = !!enabled;
     this.controls.enableRotate = !!enabled;
+  }
+
+  setShowRays(enabled) {
+    this._showRays = !!enabled;
+    if (this.raysGroup) this.raysGroup.visible = this._showRays;
+  }
+
+  setShowRayPlane(enabled) {
+    this._showRayPlane = !!enabled;
+    if (this.raysPlane) this.raysPlane.visible = this._showRayPlane;
   }
 
   _tick() {
@@ -167,7 +284,6 @@ export class Lens3DViewport {
     if (!bounds) return;
     const cx = (bounds.xmin + bounds.xmax) * 0.5;
     const cy = (bounds.ymin + bounds.ymax) * 0.5;
-
     this.controls.target.set(cx, cy, 0);
 
     const spanX = Math.max(10, bounds.xmax - bounds.xmin);
@@ -176,6 +292,23 @@ export class Lens3DViewport {
 
     this.camera.position.set(cx + radius * 1.2, cy + radius * 0.7, radius * 1.2);
     this.camera.updateProjectionMatrix();
+
+    // Update axis line to cover useful span
+    const ax = new Float32Array([
+      bounds.xmin - spanX * 0.25, 0, 0,
+      bounds.xmax + spanX * 0.25, 0, 0
+    ]);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(ax, 3));
+    this.axisLine.geometry.dispose?.();
+    this.axisLine.geometry = g;
+
+    // Update rays plane size/position to cover bounds
+    const w = Math.max(50, spanX * 1.4);
+    const h = Math.max(30, spanY * 1.6);
+    this.raysPlane.geometry.dispose?.();
+    this.raysPlane.geometry = new THREE.PlaneGeometry(w, h, 1, 1);
+    this.raysPlane.position.set(cx, 0, 0);
   }
 
   setModel({ lenses, rays }) {
@@ -184,6 +317,8 @@ export class Lens3DViewport {
     disposeObject3D(this.raysGroup);
     this.lensGroup.clear();
     this.raysGroup.clear();
+
+    const envMap = this.scene.environment || null;
 
     for (const L of (lenses || [])) {
       let bulgeFront = 0.70;
@@ -213,37 +348,32 @@ export class Lens3DViewport {
         bulgeBack
       });
 
-      const geom = new THREE.LatheGeometry(pts, 96);
+      const geom = new THREE.LatheGeometry(pts, 128);
       geom.rotateZ(Math.PI / 2);
 
-      const mat = makeGlassMaterial(materialPreset(L.materialId));
+      const preset = materialPreset(L.materialId);
+      const mat = makeGlassMaterial(preset, envMap);
+
       const mesh = new THREE.Mesh(geom, mat);
       mesh.position.set(L.x, 0, 0);
       this.lensGroup.add(mesh);
 
-      const wire = new THREE.LineSegments(
-        new THREE.WireframeGeometry(geom),
-        new THREE.LineBasicMaterial({ color: 0x223044, transparent: true, opacity: 0.22 })
-      );
-      wire.position.copy(mesh.position);
-      this.lensGroup.add(wire);
+      // NOTE: wireframe overlay removed for performance.
     }
 
+    // Rays are still built, but can be hidden via setShowRays(false).
     const rayMatCache = new Map();
     for (const ray of (rays || [])) {
       const pts = ray.points || [];
       if (pts.length < 2) continue;
-
       const positions = new Float32Array(pts.length * 3);
       for (let i = 0; i < pts.length; i++) {
         positions[i * 3 + 0] = pts[i].x;
         positions[i * 3 + 1] = pts[i].y;
         positions[i * 3 + 2] = 0;
       }
-
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-
       const c = ray.color || '#7aa7ff';
       let m = rayMatCache.get(c);
       if (!m) {
@@ -252,5 +382,9 @@ export class Lens3DViewport {
       }
       this.raysGroup.add(new THREE.Line(g, m));
     }
+
+    // apply visibility flags after rebuild
+    this.raysGroup.visible = this._showRays;
+    this.raysPlane.visible = this._showRayPlane;
   }
 }
