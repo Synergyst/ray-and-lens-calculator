@@ -1,22 +1,7 @@
 {
   "version": 1,
-  "savedAtIso": "2025-12-20T04:22:37.651Z",
+  "savedAtIso": "2025-12-20T19:19:01.422Z",
   "items": [
-    {
-      "name": "eBay_297514950456",
-      "diameterMm": 13.9,
-      "focalMm": 17.8,
-      "mat": "ge",
-      "shape": "pcx",
-      "flip": false,
-      "teMm": 2,
-      "coating": "AR",
-      "useLensmaker": false,
-      "R1Mm": null,
-      "R2Mm": null,
-      "customN": null,
-      "note": null
-    },
     {
       "name": "A-unk1",
       "diameterMm": 15.75,
@@ -48,51 +33,6 @@
       "note": null
     },
     {
-      "name": "A-unk3",
-      "diameterMm": 17,
-      "focalMm": 3.5,
-      "mat": "ge",
-      "shape": "pmn",
-      "flip": false,
-      "teMm": null,
-      "coating": "AR",
-      "useLensmaker": false,
-      "R1Mm": null,
-      "R2Mm": null,
-      "customN": null,
-      "note": null
-    },
-    {
-      "name": "A-unk4",
-      "diameterMm": 24,
-      "focalMm": 4.8,
-      "mat": "ge",
-      "shape": "pmn",
-      "flip": false,
-      "teMm": null,
-      "coating": "AR",
-      "useLensmaker": false,
-      "R1Mm": null,
-      "R2Mm": null,
-      "customN": null,
-      "note": null
-    },
-    {
-      "name": "eBay_396834307702",
-      "diameterMm": 70,
-      "focalMm": 152.4,
-      "mat": "ge",
-      "shape": "pmn",
-      "flip": false,
-      "teMm": 7.34,
-      "coating": "unknown",
-      "useLensmaker": false,
-      "R1Mm": null,
-      "R2Mm": null,
-      "customN": null,
-      "note": null
-    },
-    {
       "name": "eBay_186474579826",
       "diameterMm": 25.4,
       "focalMm": 76.71,
@@ -106,8 +46,23 @@
       "R2Mm": null,
       "customN": null,
       "note": null
+    },
+    {
+      "name": "eBay_297514950456",
+      "diameterMm": 13.9,
+      "focalMm": 17.8,
+      "mat": "ge",
+      "shape": "pcx",
+      "flip": false,
+      "teMm": 2,
+      "coating": "AR",
+      "useLensmaker": false,
+      "R1Mm": null,
+      "R2Mm": null,
+      "customN": null,
+      "note": null
     }
   ],
-  "catalogueText": "# name, diameter(mm), focal(mm), tokens...\neBay_297514950456, 13.9, 17.8, mat=ge, shape=pcx, te=2, coat=AR, price=54.95\nA-unk1, 15.75, 4.9, mat=ge, shape=pmn, te=3.9, coat=AR, price=24.95\nA-unk2, 27, 4.8, mat=ge, shape=pmn, te=1.75, coat=AR, price=24.00\nA-unk3, 17, 3.5, mat=ge, shape=pmn, coat=AR, price=21.95\nA-unk4, 24, 4.8, mat=ge, shape=pmn, coat=AR, price=19.95\n#eBay_296178925933, 40, 42, mat=ge, shape=pcx, coat=unknown, price=141.00\neBay_396834307702, 70, 152.4, mat=ge, shape=pmn, te=7.34, coat=unknown, price=414.35\neBay_186474579826, 25.4, 76.71, mat=znse, shape=pcx, te=2.8, coat=unknown, price=69.00",
+  "catalogueText": "# name, diameter(mm), focal(mm), tokens...\nA-unk1, 15.75, 4.9, mat=ge, shape=pmn, te=3.9, coat=AR, price=24.95\nA-unk2, 27, 4.8, mat=ge, shape=pmn, te=1.75, coat=AR, price=24.00\n#A-unk3, 17, 3.5, mat=ge, shape=pmn, coat=AR, price=21.95\n#A-unk4, 24, 4.8, mat=ge, shape=pmn, coat=AR, price=19.95\n#eBay_296178925933, 40, 42, mat=ge, shape=pcx, coat=unknown, price=141.00\n#eBay_396834307702, 70, 152.4, mat=ge, shape=pmn, te=7.34, coat=unknown, price=414.35\neBay_186474579826, 25.4, 76.71, mat=znse, shape=pcx, te=2.8, coat=unknown, price=69.00\neBay_297514950456, 13.9, 17.8, mat=ge, shape=pcx, te=2, coat=AR, price=54.95",
   "overrides": null
 }

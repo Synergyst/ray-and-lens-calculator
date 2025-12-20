@@ -1,8 +1,5 @@
 name,diameterMm,focalMm,mat,shape,flip,teMm,coating,useLensmaker,R1Mm,R2Mm,customN,note
-eBay_297514950456,13.9,17.8,ge,pcx,0,2,AR,0,,,,
 A-unk1,15.75,4.9,ge,pmn,0,3.9,AR,0,,,,
 A-unk2,27,4.8,ge,pmn,0,1.75,AR,0,,,,
-A-unk3,17,3.5,ge,pmn,0,,AR,0,,,,
-A-unk4,24,4.8,ge,pmn,0,,AR,0,,,,
-eBay_396834307702,70,152.4,ge,pmn,0,7.34,unknown,0,,,,
 eBay_186474579826,25.4,76.71,znse,pcx,0,2.8,unknown,0,,,,
+eBay_297514950456,13.9,17.8,ge,pcx,0,2,AR,0,,,,
