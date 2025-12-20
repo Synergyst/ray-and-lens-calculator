@@ -3,17 +3,12 @@ import { OrbitControls } from '/vendor/three/examples/jsm/controls/OrbitControls
 
 function clamp(n, a, b) { return Math.min(b, Math.max(a, n)); }
 
-/**
- * Build a small procedural environment so transmissive materials have something
- * to refract/reflect (no external HDR dependency).
- */
 function buildProceduralEnv(renderer) {
   const pmrem = new THREE.PMREMGenerator(renderer);
   pmrem.compileEquirectangularShader();
 
   const scene = new THREE.Scene();
 
-  // Dark "room"
   const room = new THREE.Mesh(
     new THREE.BoxGeometry(2000, 1200, 2000),
     new THREE.MeshStandardMaterial({
@@ -42,7 +37,6 @@ function buildProceduralEnv(renderer) {
     return m;
   }
 
-  // Key / fill / rim emitter panels to produce recognizable highlights.
   scene.add(panel({ pos: [+420, +240, +220], rot: [0, -Math.PI * 0.35, 0], size: [560, 360], intensity: 6.0, color: 0xbfd7ff }));
   scene.add(panel({ pos: [-520, +140, -260], rot: [0, +Math.PI * 0.25, 0], size: [600, 420], intensity: 3.4, color: 0xaec6ff }));
   scene.add(panel({ pos: [0, +260, -560], rot: [0, 0, 0], size: [820, 520], intensity: 2.6, color: 0xffffff }));
@@ -55,11 +49,8 @@ function buildProceduralEnv(renderer) {
 }
 
 function materialPreset(materialId) {
-  // Visual presets for a believable "lens" look in the viewport.
-  // Note: These are NOT spectral LWIR renders; just pleasing glass appearance.
   switch (materialId) {
     case 'soda_glass':
-      // Soda-lime: clear with slight green absorption (classic bottle tint)
       return { ior: 1.52, transmission: 0.99, roughness: 0.03, thickness: 18, attColor: 0xcfffe0, attDist: 520, envIntensity: 1.35 };
     case 'bk7':
       return { ior: 1.517, transmission: 0.99, roughness: 0.02, thickness: 18, attColor: 0xf2fbff, attDist: 800, envIntensity: 1.35 };
@@ -70,10 +61,8 @@ function materialPreset(materialId) {
     case 'sapphire':
       return { ior: 1.70, transmission: 0.99, roughness: 0.02, thickness: 18, attColor: 0xeaf2ff, attDist: 900, envIntensity: 1.30 };
     case 'znse':
-      // ZnSe: transparent with warm/yellow absorption
       return { ior: 2.40, transmission: 0.985, roughness: 0.03, thickness: 22, attColor: 0xffc46a, attDist: 260, envIntensity: 1.15 };
     case 'gaas':
-      // In visible, GaAs is dark; keep some transmission so it still reads as a "lens" in UI
       return { ior: 3.30, transmission: 0.35, roughness: 0.06, thickness: 24, attColor: 0x2a201b, attDist: 130, envIntensity: 1.0 };
     case 'si':
       return { ior: 3.42, transmission: 0.25, roughness: 0.06, thickness: 24, attColor: 0x101214, attDist: 100, envIntensity: 1.0 };
@@ -94,23 +83,17 @@ function makeGlassMaterial(preset, envMap) {
     ior: preset.ior,
     transparent: true,
     opacity: 1.0,
-
-    // Specular / clearcoat to feel polished
     specularIntensity: 1.0,
     specularColor: new THREE.Color(0xffffff),
     clearcoat: 1.0,
     clearcoatRoughness: Math.min(0.25, preset.roughness + 0.02),
-
-    // Absorption tint (Beer-Lambert approximation)
     attenuationColor: new THREE.Color(preset.attColor),
     attenuationDistance: preset.attDist,
-
     envMap,
     envMapIntensity: preset.envIntensity
   });
 }
 
-// points are Vector2(radius, xAxis)
 function buildProfile({ D, te, shapeId, bulgeFront = 0.7, bulgeBack = 0.7, seg = 72 }) {
   const rMax = Math.max(0.1, D / 2);
   const xL = -te / 2;
@@ -173,13 +156,10 @@ export class Lens3DViewport {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.15;
-
-    // Transparent background
     this.renderer.setClearColor(0x000000, 0);
 
     this.scene = new THREE.Scene();
 
-    // Environment for reflections/refraction
     const { envMap, rt } = buildProceduralEnv(this.renderer);
     this._envRT = rt;
     this.scene.environment = envMap;
@@ -198,7 +178,6 @@ export class Lens3DViewport {
     this.controls.screenSpacePanning = true;
     this.controls.target.set(0, 0, 0);
 
-    // Lights
     this.scene.add(new THREE.HemisphereLight(0xbfd7ff, 0x0b0f14, 0.60));
     const dir = new THREE.DirectionalLight(0xffffff, 2.2);
     dir.position.set(300, 400, 260);
@@ -207,24 +186,20 @@ export class Lens3DViewport {
     fill.position.set(-320, 220, -260);
     this.scene.add(fill);
 
-    // Helpers
-    const grid = new THREE.GridHelper(500, 50, 0x223044, 0x182233);
-    grid.position.y = -0.001;
-    this.scene.add(grid);
+    this.grid = new THREE.GridHelper(500, 50, 0x223044, 0x182233);
+    this.grid.position.y = -0.001;
+    this.scene.add(this.grid);
 
-    // Always-available center axis (x-axis) line. This stays even if rays are hidden.
     this.axisLine = new THREE.Line(
       new THREE.BufferGeometry(),
       new THREE.LineBasicMaterial({ color: 0xa7b4c6, transparent: true, opacity: 0.55 })
     );
     this.scene.add(this.axisLine);
 
-    // Optional rays plane (z=0 visualization)
     this.raysPlane = new THREE.Mesh(
       new THREE.PlaneGeometry(800, 300, 1, 1),
       new THREE.MeshBasicMaterial({ color: 0x7aa7ff, transparent: true, opacity: 0.06, side: THREE.DoubleSide, depthWrite: false })
     );
-    this.raysPlane.rotation.x = 0; // plane lies in XY by default
     this.raysPlane.position.set(0, 0, 0);
     this.scene.add(this.raysPlane);
 
@@ -233,11 +208,15 @@ export class Lens3DViewport {
     this.scene.add(this.lensGroup);
     this.scene.add(this.raysGroup);
 
-    // default visibility
     this._showRays = true;
     this._showRayPlane = true;
+    this._showGrid = true;
+    this._showAxis = true;
+
     this.raysGroup.visible = true;
     this.raysPlane.visible = true;
+    this.grid.visible = true;
+    this.axisLine.visible = true;
 
     this.inputEnabled = true;
     this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -254,15 +233,10 @@ export class Lens3DViewport {
     this.controls.enableRotate = !!enabled;
   }
 
-  setShowRays(enabled) {
-    this._showRays = !!enabled;
-    if (this.raysGroup) this.raysGroup.visible = this._showRays;
-  }
-
-  setShowRayPlane(enabled) {
-    this._showRayPlane = !!enabled;
-    if (this.raysPlane) this.raysPlane.visible = this._showRayPlane;
-  }
+  setShowRays(enabled) { this._showRays = !!enabled; this.raysGroup.visible = this._showRays; }
+  setShowRayPlane(enabled) { this._showRayPlane = !!enabled; this.raysPlane.visible = this._showRayPlane; }
+  setShowGrid(enabled) { this._showGrid = !!enabled; this.grid.visible = this._showGrid; }
+  setShowAxis(enabled) { this._showAxis = !!enabled; this.axisLine.visible = this._showAxis; }
 
   _tick() {
     this.controls.update();
@@ -293,7 +267,6 @@ export class Lens3DViewport {
     this.camera.position.set(cx + radius * 1.2, cy + radius * 0.7, radius * 1.2);
     this.camera.updateProjectionMatrix();
 
-    // Update axis line to cover useful span
     const ax = new Float32Array([
       bounds.xmin - spanX * 0.25, 0, 0,
       bounds.xmax + spanX * 0.25, 0, 0
@@ -303,7 +276,6 @@ export class Lens3DViewport {
     this.axisLine.geometry.dispose?.();
     this.axisLine.geometry = g;
 
-    // Update rays plane size/position to cover bounds
     const w = Math.max(50, spanX * 1.4);
     const h = Math.max(30, spanY * 1.6);
     this.raysPlane.geometry.dispose?.();
@@ -312,7 +284,6 @@ export class Lens3DViewport {
   }
 
   setModel({ lenses, rays }) {
-    // IMPORTANT: do NOT refit camera here. Keep 3D independent.
     disposeObject3D(this.lensGroup);
     disposeObject3D(this.raysGroup);
     this.lensGroup.clear();
@@ -357,11 +328,8 @@ export class Lens3DViewport {
       const mesh = new THREE.Mesh(geom, mat);
       mesh.position.set(L.x, 0, 0);
       this.lensGroup.add(mesh);
-
-      // NOTE: wireframe overlay removed for performance.
     }
 
-    // Rays are still built, but can be hidden via setShowRays(false).
     const rayMatCache = new Map();
     for (const ray of (rays || [])) {
       const pts = ray.points || [];
@@ -383,8 +351,9 @@ export class Lens3DViewport {
       this.raysGroup.add(new THREE.Line(g, m));
     }
 
-    // apply visibility flags after rebuild
     this.raysGroup.visible = this._showRays;
     this.raysPlane.visible = this._showRayPlane;
+    this.grid.visible = this._showGrid;
+    this.axisLine.visible = this._showAxis;
   }
 }

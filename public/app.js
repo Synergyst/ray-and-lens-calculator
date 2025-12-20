@@ -150,6 +150,12 @@ const state = {
   view3d: {
     // independent 3D camera state is stored inside OrbitControls; we only store "hasFitted" to avoid refitting repeatedly
     hasFitted: false
+  },
+  prefs: {
+    stock: { focalMm: 19, hfovDeg: 36, diameterMm: 13.8, materialId: 'ge', coating: 'none' },
+    sensor: { model: 'FLIR Photon 320', resX: 320, resY: 256 },
+    view2d: { showAxis: true, showPlanes: true },
+    view3d: { showGrid: true, showAxis: true, showRays: true, showRayPlane: false }
   }
 };
 const view3d = {

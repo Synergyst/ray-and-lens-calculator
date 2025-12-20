@@ -9,6 +9,7 @@
  * - It draws polylines from ray points.
  * - It draws axis and optional reference planes.
  */
+
 export function drawRayDiagram(canvas, model) {
   const ctx = canvas.getContext('2d');
   const w = canvas.width;
@@ -31,6 +32,8 @@ export function drawRayDiagram(canvas, model) {
     return;
   }
 
+  const prefs2d = model.prefs2d || { showAxis: true, showPlanes: true };
+
   const { xmin, xmax, ymin, ymax } = model.bounds;
   const padX = (xmax - xmin) * 0.08 || 10;
   const padY = (ymax - ymin) * 0.15 || 10;
@@ -42,7 +45,6 @@ export function drawRayDiagram(canvas, model) {
   const scaleX = w / (sxmax - sxmin);
   const scaleY = h / (symax - symin);
   const scale = Math.min(scaleX, scaleY);
-
   const cx = (w - (sxmax - sxmin) * scale) * 0.5;
   const cy = (h - (symax - symin) * scale) * 0.5;
 
@@ -52,10 +54,34 @@ export function drawRayDiagram(canvas, model) {
     return [px, py];
   }
 
+  // Optional vignette shading overlay (simple mask beyond CA at specific planes)
+  // model.vignette: { apertures: [{x, rMm}], color: 'rgba(...)' }
+  if (model.vignette && Array.isArray(model.vignette.apertures) && model.vignette.apertures.length) {
+    ctx.save();
+    ctx.fillStyle = model.vignette.color || 'rgba(0,0,0,0.18)';
+    for (const ap of model.vignette.apertures) {
+      const r = Number(ap.rMm);
+      if (!Number.isFinite(r) || r <= 0) continue;
+      const [pxTopX, pxTopY] = toPx(ap.x, r);
+      const [pxBotX, pxBotY] = toPx(ap.x, -r);
+      const xpx = pxTopX;
+      const top = Math.min(pxTopY, pxBotY);
+      const bot = Math.max(pxTopY, pxBotY);
+
+      // Shade outside the clear aperture at that plane with a thin band
+      const bandW = Math.max(1, 2 * canvasScale);
+      // Top shaded
+      ctx.fillRect(xpx - bandW * 0.5, 0, bandW, top);
+      // Bottom shaded
+      ctx.fillRect(xpx - bandW * 0.5, bot, bandW, h - bot);
+    }
+    ctx.restore();
+  }
+
   // axis y=0
-  ctx.strokeStyle = 'rgba(167,180,198,0.25)';
-  ctx.lineWidth = 1 * canvasScale;
-  {
+  if (prefs2d.showAxis) {
+    ctx.strokeStyle = 'rgba(167,180,198,0.25)';
+    ctx.lineWidth = 1 * canvasScale;
     const [x1, y1] = toPx(sxmin, 0);
     const [x2, y2] = toPx(sxmax, 0);
     ctx.beginPath();
@@ -65,28 +91,16 @@ export function drawRayDiagram(canvas, model) {
   }
 
   // planes
-  if (model.planes) {
-    // Put labels near the top of the visible world bounds (not hard-coded pixels)
-    const labelWorldY = symax - (symax - symin) * 0.04;
-
+  if (prefs2d.showPlanes && model.planes) {
     for (const p of model.planes) {
       const [x1, y1] = toPx(p.x, symin);
       const [x2, y2] = toPx(p.x, symax);
-
       ctx.strokeStyle = p.color || 'rgba(122,167,255,0.35)';
       ctx.lineWidth = 1 * canvasScale;
       ctx.beginPath();
       ctx.moveTo(x1, y1);
       ctx.lineTo(x2, y2);
       ctx.stroke();
-
-      /*if (p.label) {
-        const [lx, ly] = toPx(p.x, labelWorldY);
-        ctx.fillStyle = 'rgba(232,238,247,0.75)';
-        ctx.font = `${Math.round(11 * canvasScale)}px system-ui, sans-serif`;
-        ctx.textBaseline = 'bottom';
-        ctx.fillText(String(p.label), lx + 4 * canvasScale, ly);
-      }*/
     }
   }
 
@@ -94,7 +108,6 @@ export function drawRayDiagram(canvas, model) {
   for (const ray of model.rays) {
     const pts = ray.points || [];
     if (pts.length < 2) continue;
-
     ctx.strokeStyle = ray.color || '#7aa7ff';
     ctx.lineWidth = (ray.thickness || 1.5) * canvasScale;
     ctx.beginPath();
