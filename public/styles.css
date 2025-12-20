@@ -18,6 +18,7 @@ body{
   background:var(--bg);
 }
 body.modalOpen{ overflow:hidden; }
+
 .topbar{
   display:flex; align-items:flex-start; justify-content:space-between;
   gap:16px;
@@ -36,10 +37,12 @@ h1{ font-size:18px; margin:0 0 6px 0; }
   font-size:12px;
   white-space:nowrap;
 }
+
 .layout{ display:grid; gap:14px; padding:14px; }
 .layout--two{ grid-template-columns:560px 1fr; align-items:start; }
 .sidebar{ display:flex; flex-direction:column; gap:14px; max-width:900px; }
 .maincol{ display:flex; flex-direction:column; gap:14px; min-width:320px; }
+
 .panel{
   padding:12px;
   border:1px solid var(--border);
@@ -48,6 +51,7 @@ h1{ font-size:18px; margin:0 0 6px 0; }
 }
 .panel--flat{ border:none; background:transparent; padding:0; }
 .panel h2{ margin:0 0 10px 0; font-size:14px; }
+
 .grid2{ display:grid; grid-template-columns:1fr 1fr; gap:10px; }
 .field{ display:flex; flex-direction:column; gap:6px; }
 .field > span{ font-size:12px; color:var(--muted); }
@@ -59,6 +63,7 @@ h1{ font-size:18px; margin:0 0 6px 0; }
   color:var(--text);
   outline:none;
 }
+
 .textarea{
   width:100%;
   padding:10px;
@@ -72,10 +77,13 @@ h1{ font-size:18px; margin:0 0 6px 0; }
   resize:vertical;
 }
 .textarea--mono{ font-family: ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace; }
+
 .outHint{ margin-top:8px; font-size:11px; color:var(--muted); line-height:1.35; }
 .help{ color:var(--muted); font-size:11px; line-height:1.25; }
+
 .guardrails{ display:flex; flex-direction:column; gap:8px; }
 .guardrails__hint{ color:var(--muted); font-size:12px; }
+
 .gr-item{
   border:1px solid var(--border);
   background:#0d1520;
@@ -91,11 +99,13 @@ h1{ font-size:18px; margin:0 0 6px 0; }
 .badge--warn{ color:var(--warn); border-color:rgba(247,181,0,.35); }
 .badge--bad{ color:var(--bad); border-color:rgba(255,77,77,.35); }
 .gr-item__body{ margin-top:6px; color:var(--muted); font-size:12px; line-height:1.35; }
+
 .outputs{ color:var(--text); }
 .outTable{ width:100%; border-collapse:collapse; font-size:12px; }
 .outTable td{ padding:6px; border-bottom:1px solid rgba(34,48,68,0.7); vertical-align:top; }
 .outTable td.k{ color:var(--muted); width:58%; }
 .outTable td.v{ text-align:right; }
+
 .rankWrap{ overflow:auto; }
 .rankTable{ width:100%; border-collapse:collapse; font-size:12px; }
 .rankTable th,.rankTable td{
@@ -121,7 +131,8 @@ h1{ font-size:18px; margin:0 0 6px 0; }
 }
 .rankBadge--pass{ color:var(--good); border-color:rgba(33,192,122,.35); }
 .rankBadge--warn{ color:var(--warn); border-color:rgba(247,181,0,.35); }
-.rowBtns{ display:flex; align-items:center; gap:10px; margin-bottom:8px; }
+
+.rowBtns{ display:flex; align-items:center; gap:10px; margin-bottom:8px; flex-wrap:wrap; }
 .btn{
   padding:7px 10px;
   border-radius:10px;
@@ -134,12 +145,14 @@ h1{ font-size:18px; margin:0 0 6px 0; }
 .btn:hover{ border-color:rgba(122,167,255,0.35); }
 .btn--ghost{ background:transparent; }
 .copyStatus{ font-size:12px; color:var(--muted); }
+
 .footer{
   border-top:1px solid var(--border);
   color:var(--muted);
   font-size:12px;
   padding:10px 14px;
 }
+
 /* Modal */
 .modal{ position:fixed; inset:0; display:none; z-index:50; }
 .modal[aria-hidden="false"]{ display:block; }
@@ -185,6 +198,7 @@ h1{ font-size:18px; margin:0 0 6px 0; }
   max-height: calc(100vh - 120px);
   overflow:auto;
 }
+
 .overrides{ display:flex; flex-direction:column; gap:12px; }
 .ovItem{
   border:1px solid rgba(34,48,68,0.7);
@@ -196,6 +210,7 @@ h1{ font-size:18px; margin:0 0 6px 0; }
 .ovGrid{ display:grid; grid-template-columns: 1fr 1fr; gap:10px; }
 .ovGrid label{ display:flex; flex-direction:column; gap:6px; }
 .ovGrid small{ color:var(--muted); font-size:11px; line-height:1.25; }
+
 .shapeRow{
   display:flex;
   flex-wrap:wrap;
@@ -217,6 +232,7 @@ h1{ font-size:18px; margin:0 0 6px 0; }
 .shapeChip--active{ border-color:rgba(33,192,122,.45); }
 .shapeSvg{ width:40px; height:22px; border-radius:8px; background:#081019; border:1px solid rgba(34,48,68,0.7); }
 .shapeName{ font-size:11px; color:var(--muted); }
+
 .helpText{
   color:var(--text);
   font-size:13px;

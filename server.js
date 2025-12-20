@@ -15,6 +15,7 @@ const express = require('express');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
+
 // Per your request:
 const SAVE_PASSWORD = process.env.CATALOGUE_SAVE_PASSWORD || 'password';
 
@@ -43,10 +44,12 @@ const FILE_CSV = path.join(DATA_DIR, 'catalogue.csv');
 function ensureDataDir() {
   if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
 }
+
 function toFiniteNumberOrNull(v) {
   const n = Number(v);
   return Number.isFinite(n) ? n : null;
 }
+
 function canonicalShapeId(id) {
   const s = String(id ?? '').toLowerCase();
   if (!s) return null;
@@ -56,6 +59,7 @@ function canonicalShapeId(id) {
   if (s === 'meniscus_neg') return 'nmn';
   return s;
 }
+
 function csvEscape(v) {
   // Minimal RFC4180-ish escaping
   const s = String(v ?? '');
@@ -64,6 +68,7 @@ function csvEscape(v) {
   }
   return s;
 }
+
 // Canonical CSV-like row format for our catalogue
 // name, diameterMm, focalMm, mat, shape, flip, teMm, coating, useLensmaker, R1Mm, R2Mm, customN, note
 function toCsvLine(item) {
@@ -86,7 +91,6 @@ function toCsvLine(item) {
 
 function normalisePrefs(p) {
   if (!p || typeof p !== 'object') return null;
-  // Keep this permissive; client owns exact shape. We just ensure it's JSON-safe.
   try {
     return JSON.parse(JSON.stringify(p));
   } catch {
@@ -113,7 +117,6 @@ function normaliseCataloguePayload(payload) {
   if (payload && payload.prefs && typeof payload.prefs === 'object') {
     out.prefs = normalisePrefs(payload.prefs);
   }
-
   if (payload && Array.isArray(payload.items)) {
     out.items = payload.items.map(it => {
       const diameterMm = toFiniteNumberOrNull(it.diameterMm);
@@ -143,11 +146,13 @@ function stripBom(s) {
   if (typeof s !== 'string') return '';
   return s.charCodeAt(0) === 0xFEFF ? s.slice(1) : s;
 }
+
 function parseCatalogueCsv(text) {
   const rows = [];
   let row = [];
   let field = '';
   let inQuotes = false;
+
   function pushField() {
     row.push(field);
     field = '';
@@ -160,6 +165,7 @@ function parseCatalogueCsv(text) {
     rows.push(row);
     row = [];
   }
+
   for (let i = 0; i < text.length; i++) {
     const ch = text[i];
     if (inQuotes) {
@@ -186,26 +192,31 @@ function parseCatalogueCsv(text) {
   pushRow();
   return rows;
 }
+
 function itemsFromCsvFile(csvText) {
   const rows = parseCatalogueCsv(stripBom(csvText));
   if (!rows.length) return [];
   const header = rows[0].map(h => String(h || '').trim());
   const idx = Object.fromEntries(header.map((h, i) => [h, i]));
+
   function get(row, key) {
     const i = idx[key];
     if (i == null) return '';
     return row[i] ?? '';
   }
+
   const items = [];
   for (let r = 1; r < rows.length; r++) {
     const row = rows[r];
     if (!row || !row.length) continue;
     const name = String(get(row, 'name') ?? '').trim();
     if (!name) continue;
+
     const diameterMm = toFiniteNumberOrNull(get(row, 'diameterMm'));
     const focalMm = toFiniteNumberOrNull(get(row, 'focalMm'));
     const flipRaw = String(get(row, 'flip') ?? '').trim();
     const useLmRaw = String(get(row, 'useLensmaker') ?? '').trim();
+
     const item = {
       name,
       diameterMm,
@@ -241,18 +252,22 @@ function itemsFromCsvFile(csvText) {
   }
   return items;
 }
+
 function bootstrapJsonFromCsvIfNeeded() {
   ensureDataDir();
   if (fs.existsSync(FILE_JSON)) return { bootstrapped: false, reason: 'json_exists' };
   if (!fs.existsSync(FILE_CSV)) return { bootstrapped: false, reason: 'csv_missing' };
+
   const csvText = fs.readFileSync(FILE_CSV, 'utf8');
   const items = itemsFromCsvFile(csvText);
+
   const payload = normaliseCataloguePayload({
     catalogueText: '',
     items,
     overrides: null,
     prefs: null
   });
+
   fs.writeFileSync(FILE_JSON, JSON.stringify(payload, null, 2), 'utf8');
   return { bootstrapped: true, reason: 'bootstrapped_from_csv', count: items.length };
 }
@@ -282,8 +297,10 @@ app.post('/api/catalogue', (req, res) => {
     if (!payload || typeof payload !== 'object') {
       return res.status(400).json({ ok: false, error: 'Missing payload object.' });
     }
+
     ensureDataDir();
     const norm = normaliseCataloguePayload(payload);
+
     fs.writeFileSync(FILE_JSON, JSON.stringify(norm, null, 2), 'utf8');
 
     const header = [

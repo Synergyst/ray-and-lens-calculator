@@ -16,12 +16,21 @@ export function validateAndNormaliseInputs(raw) {
   out.camera.factoryFocalMm = clamp(out.camera.factoryFocalMm, 1, 200);
   out.sim.halfAngleDeg = clamp(out.sim.halfAngleDeg, 0.1, 45);
 
+  if (typeof out.camera.stockApertureMm === 'number') {
+    out.camera.stockApertureMm = clamp(out.camera.stockApertureMm, 0.1, 500);
+  }
+  if (typeof out.camera.hfovDeg === 'number') {
+    out.camera.hfovDeg = clamp(out.camera.hfovDeg, 0.1, 180);
+  }
+  if (typeof out.camera.pixelPitchUm === 'number') {
+    out.camera.pixelPitchUm = clamp(out.camera.pixelPitchUm, 1, 100);
+  }
   if (typeof out.attachment.spacingMm === 'number') {
     out.attachment.spacingMm = clamp(out.attachment.spacingMm, 0, 2000);
   }
 
   const messages = [];
-  // Soft warning: very large field angles are hard
+
   if (out.sim.halfAngleDeg > 25) {
     messages.push({
       level: 'warning',
@@ -29,6 +38,19 @@ export function validateAndNormaliseInputs(raw) {
       why: 'Large half-angles make vignetting much more likely unless apertures are very large and spacing is small.',
       fix: 'Reduce field half-angle, reduce spacing, or accept more vignetting.'
     });
+  }
+
+  if (Number.isFinite(out.camera.hfovDeg) && Number.isFinite(out.sim.halfAngleDeg)) {
+    const implied = out.sim.halfAngleDeg * 2;
+    const d = Math.abs(implied - out.camera.hfovDeg);
+    if (d > 0.25) {
+      messages.push({
+        level: 'warning',
+        title: 'HFOV and half-angle differ',
+        why: `HFOV is ${out.camera.hfovDeg.toFixed(1)}° but half-angle implies ${implied.toFixed(1)}°.`,
+        fix: 'Use HFOV input (which sets half-angle) or keep them consistent.'
+      });
+    }
   }
 
   return { inputs: out, messages };
@@ -43,7 +65,6 @@ export function renderGuardRails(containerEl, messages) {
     containerEl.appendChild(div);
     return;
   }
-
   for (const m of messages) {
     const item = document.createElement('div');
     item.className = 'gr-item';

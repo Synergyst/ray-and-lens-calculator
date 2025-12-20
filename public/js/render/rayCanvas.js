@@ -8,8 +8,10 @@
  * This renderer is intentionally simple and honest:
  * - It draws polylines from ray points.
  * - It draws axis and optional reference planes.
+ *
+ * IMPORTANT:
+ * - Labels are NOT handled here. Labels/blueprint overlay are drawn by app.js.
  */
-
 export function drawRayDiagram(canvas, model) {
   const ctx = canvas.getContext('2d');
   const w = canvas.width;
@@ -25,14 +27,14 @@ export function drawRayDiagram(canvas, model) {
   ctx.fillStyle = '#081019';
   ctx.fillRect(0, 0, w, h);
 
-  if (!model || !model.bounds || !model.rays || model.rays.length === 0) {
+  if (!model || !model.bounds || !model.rays) {
     ctx.fillStyle = '#a7b4c6';
     ctx.font = `${Math.round(12 * canvasScale)}px system-ui, sans-serif`;
     ctx.fillText('No rays to display.', 12 * canvasScale, 18 * canvasScale);
     return;
   }
 
-  const prefs2d = model.prefs2d || { showAxis: true, showPlanes: true };
+  const prefs2d = model.prefs2d || { showAxis: true, showPlanes: true, showRays: true, showGrid: true };
 
   const { xmin, xmax, ymin, ymax } = model.bounds;
   const padX = (xmax - xmin) * 0.08 || 10;
@@ -54,11 +56,41 @@ export function drawRayDiagram(canvas, model) {
     return [px, py];
   }
 
-  // Optional vignette shading overlay (simple mask beyond CA at specific planes)
-  // model.vignette: { apertures: [{x, rMm}], color: 'rgba(...)' }
+  // Grid (simple)
+  if (prefs2d.showGrid) {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(34,48,68,0.25)';
+    ctx.lineWidth = 1 * canvasScale;
+
+    const xSpan = sxmax - sxmin;
+    const ySpan = symax - symin;
+    const step = chooseNiceStep(Math.max(xSpan, ySpan) / 10);
+
+    const x0 = Math.floor(sxmin / step) * step;
+    for (let x = x0; x <= sxmax; x += step) {
+      const [px1, py1] = toPx(x, symin);
+      const [px2, py2] = toPx(x, symax);
+      ctx.beginPath();
+      ctx.moveTo(px1, py1);
+      ctx.lineTo(px2, py2);
+      ctx.stroke();
+    }
+    const y0 = Math.floor(symin / step) * step;
+    for (let y = y0; y <= symax; y += step) {
+      const [px1, py1] = toPx(sxmin, y);
+      const [px2, py2] = toPx(sxmax, y);
+      ctx.beginPath();
+      ctx.moveTo(px1, py1);
+      ctx.lineTo(px2, py2);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // Optional vignette overlay: model.vignette = { apertures: [{x, rMm}], color }
   if (model.vignette && Array.isArray(model.vignette.apertures) && model.vignette.apertures.length) {
     ctx.save();
-    ctx.fillStyle = model.vignette.color || 'rgba(0,0,0,0.18)';
+    ctx.fillStyle = model.vignette.color || 'rgba(0,0,0,0.16)';
     for (const ap of model.vignette.apertures) {
       const r = Number(ap.rMm);
       if (!Number.isFinite(r) || r <= 0) continue;
@@ -67,12 +99,8 @@ export function drawRayDiagram(canvas, model) {
       const xpx = pxTopX;
       const top = Math.min(pxTopY, pxBotY);
       const bot = Math.max(pxTopY, pxBotY);
-
-      // Shade outside the clear aperture at that plane with a thin band
       const bandW = Math.max(1, 2 * canvasScale);
-      // Top shaded
       ctx.fillRect(xpx - bandW * 0.5, 0, bandW, top);
-      // Bottom shaded
       ctx.fillRect(xpx - bandW * 0.5, bot, bandW, h - bot);
     }
     ctx.restore();
@@ -105,28 +133,39 @@ export function drawRayDiagram(canvas, model) {
   }
 
   // rays
-  for (const ray of model.rays) {
-    const pts = ray.points || [];
-    if (pts.length < 2) continue;
-    ctx.strokeStyle = ray.color || '#7aa7ff';
-    ctx.lineWidth = (ray.thickness || 1.5) * canvasScale;
-    ctx.beginPath();
-    for (let i = 0; i < pts.length; i++) {
-      const [px, py] = toPx(pts[i].x, pts[i].y);
-      if (i === 0) ctx.moveTo(px, py);
-      else ctx.lineTo(px, py);
-    }
-    ctx.stroke();
-
-    if (ray.clipped) {
-      const last = pts[pts.length - 1];
-      const [px, py] = toPx(last.x, last.y);
-      ctx.fillStyle = 'rgba(255,77,77,0.95)';
+  if (prefs2d.showRays) {
+    for (const ray of model.rays) {
+      const pts = ray.points || [];
+      if (pts.length < 2) continue;
+      ctx.strokeStyle = ray.color || '#7aa7ff';
+      ctx.lineWidth = (ray.thickness || 1.5) * canvasScale;
       ctx.beginPath();
-      ctx.arc(px, py, 3 * canvasScale, 0, Math.PI * 2);
-      ctx.fill();
+      for (let i = 0; i < pts.length; i++) {
+        const [px, py] = toPx(pts[i].x, pts[i].y);
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+      if (ray.clipped) {
+        const last = pts[pts.length - 1];
+        const [px, py] = toPx(last.x, last.y);
+        ctx.fillStyle = 'rgba(255,77,77,0.95)';
+        ctx.beginPath();
+        ctx.arc(px, py, 3 * canvasScale, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
   }
+}
+
+function chooseNiceStep(raw) {
+  if (!Number.isFinite(raw) || raw <= 0) return 1;
+  const pow = Math.pow(10, Math.floor(Math.log10(raw)));
+  const n = raw / pow;
+  if (n < 1.5) return 1 * pow;
+  if (n < 3.5) return 2 * pow;
+  if (n < 7.5) return 5 * pow;
+  return 10 * pow;
 }
 
 export function computeBoundsFromRays(rays) {

@@ -6,7 +6,6 @@ function clamp(n, a, b) { return Math.min(b, Math.max(a, n)); }
 function buildProceduralEnv(renderer) {
   const pmrem = new THREE.PMREMGenerator(renderer);
   pmrem.compileEquirectangularShader();
-
   const scene = new THREE.Scene();
 
   const room = new THREE.Mesh(
@@ -43,7 +42,6 @@ function buildProceduralEnv(renderer) {
 
   const rt = pmrem.fromScene(scene, 0.04);
   const envMap = rt.texture;
-
   pmrem.dispose();
   return { envMap, rt };
 }
@@ -94,6 +92,7 @@ function makeGlassMaterial(preset, envMap) {
   });
 }
 
+// points are Vector2(radius, xAxis)
 function buildProfile({ D, te, shapeId, bulgeFront = 0.7, bulgeBack = 0.7, seg = 72 }) {
   const rMax = Math.max(0.1, D / 2);
   const xL = -te / 2;
@@ -151,7 +150,6 @@ export class Lens3DViewport {
       alpha: true,
       powerPreference: 'high-performance'
     });
-
     this.renderer.physicallyCorrectLights = true;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -220,7 +218,6 @@ export class Lens3DViewport {
 
     this.inputEnabled = true;
     this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
-
     this.resize();
     this._anim = requestAnimationFrame(() => this._tick());
   }
@@ -276,10 +273,10 @@ export class Lens3DViewport {
     this.axisLine.geometry.dispose?.();
     this.axisLine.geometry = g;
 
-    const w = Math.max(50, spanX * 1.4);
-    const h = Math.max(30, spanY * 1.6);
+    const pw = Math.max(50, spanX * 1.4);
+    const ph = Math.max(30, spanY * 1.6);
     this.raysPlane.geometry.dispose?.();
-    this.raysPlane.geometry = new THREE.PlaneGeometry(w, h, 1, 1);
+    this.raysPlane.geometry = new THREE.PlaneGeometry(pw, ph, 1, 1);
     this.raysPlane.position.set(cx, 0, 0);
   }
 
@@ -295,6 +292,9 @@ export class Lens3DViewport {
       let bulgeFront = 0.70;
       let bulgeBack = 0.70;
 
+      // Stock lens: keep simple PCX look, but allow it to be treated as GE
+      const shapeId = L.shapeId || 'pcx';
+
       if (L.useLensmaker && Number.isFinite(L.R1Mm) && Number.isFinite(L.R2Mm) && Math.abs(L.R1Mm) > 1e-6 && Math.abs(L.R2Mm) > 1e-6) {
         const rf = L.flip ? L.R2Mm : L.R1Mm;
         const rb = L.flip ? L.R1Mm : L.R2Mm;
@@ -307,14 +307,14 @@ export class Lens3DViewport {
         bulgeFront = mapR(rf);
         bulgeBack = mapR(rb);
       } else {
-        if (L.shapeId === 'pmn') { bulgeFront = 0.80; bulgeBack = 0.35; }
-        if (L.shapeId === 'nmn') { bulgeFront = 0.35; bulgeBack = 0.80; }
+        if (shapeId === 'pmn') { bulgeFront = 0.80; bulgeBack = 0.35; }
+        if (shapeId === 'nmn') { bulgeFront = 0.35; bulgeBack = 0.80; }
       }
 
       const pts = buildProfile({
         D: L.D,
         te: Math.max(0.1, L.edgeThicknessMm),
-        shapeId: L.shapeId,
+        shapeId,
         bulgeFront,
         bulgeBack
       });

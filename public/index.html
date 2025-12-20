@@ -38,12 +38,30 @@
         <div class="grid2">
           <label class="field">
             <span>Stock focal length f₀ (mm)</span>
-            <input id="factoryFocalMm" type="number" min="1" max="200" step="0.1" value="9" />
+            <input id="factoryFocalMm" type="number" min="1" max="200" step="0.1" value="19" />
+          </label>
+          <label class="field">
+            <span>Stock clear aperture (diameter, mm)</span>
+            <input id="stockApertureMm" type="number" min="0.1" max="200" step="0.1" value="13.8" />
+          </label>
+          <label class="field">
+            <span>HFOV requirement (°)</span>
+            <input id="hfovDeg" type="number" min="0.1" max="120" step="0.1" value="36" />
+            <small class="help">Half-angle input below is derived from HFOV/2.</small>
           </label>
           <label class="field">
             <span>Field half-angle to support (°)</span>
-            <input id="halfAngleDeg" type="number" min="0.1" max="45" step="0.1" value="12" />
+            <input id="halfAngleDeg" type="number" min="0.1" max="45" step="0.1" value="18" />
           </label>
+          <label class="field">
+            <span>Sensor (Photon 320) pixel pitch (µm)</span>
+            <input id="pixelPitchUm" type="number" min="1" max="100" step="0.1" value="38" />
+            <small class="help">Photon 320: 320×256, 38µm pitch.</small>
+          </label>
+          <div class="field">
+            <span>Sensor size (derived)</span>
+            <div id="sensorInfo" class="help">—</div>
+          </div>
           <label class="field">
             <span>Spacing to stock lens (mm)</span>
             <input id="spacingMm" type="number" min="0" max="500" step="0.1" value="10" />
@@ -111,6 +129,13 @@
           <label style="display:flex;align-items:center;gap:10px;">
             <input id="includeOverrides" type="checkbox" />
             <span class="help" style="margin:0;">Also save the per-lens overrides map (localStorage) inside <code>data/catalogue.json</code>.</span>
+          </label>
+        </label>
+        <label class="field" style="margin-top:8px;">
+          <span>Include preferences in server save</span>
+          <label style="display:flex;align-items:center;gap:10px;">
+            <input id="includePrefs" type="checkbox" checked />
+            <span class="help" style="margin:0;">Save camera/stock + viewport toggles to <code>data/catalogue.json</code> when saving.</span>
           </label>
         </label>
         <div class="grid2" style="margin-top:8px;">
@@ -249,6 +274,25 @@
             <div class="dualViewport__item">
               <div class="dualViewport__label">2D blueprint + rays (proxy)</div>
               <canvas id="raysCanvas" width="980" height="420" class="rayCanvas"></canvas>
+
+              <div class="rowBtns" style="margin-top:8px; flex-wrap:wrap;">
+                <label class="field" style="flex-direction:row; align-items:center; gap:10px; margin:0;">
+                  <input id="toggle2dRays" type="checkbox" checked />
+                  <span class="help" style="margin:0;">Show rays (2D)</span>
+                </label>
+                <label class="field" style="flex-direction:row; align-items:center; gap:10px; margin:0;">
+                  <input id="toggle2dPlanes" type="checkbox" checked />
+                  <span class="help" style="margin:0;">Show lens planes (2D)</span>
+                </label>
+                <label class="field" style="flex-direction:row; align-items:center; gap:10px; margin:0;">
+                  <input id="toggle2dAxis" type="checkbox" checked />
+                  <span class="help" style="margin:0;">Show axis (2D)</span>
+                </label>
+                <label class="field" style="flex-direction:row; align-items:center; gap:10px; margin:0;">
+                  <input id="toggle2dGrid" type="checkbox" checked />
+                  <span class="help" style="margin:0;">Show grid (2D)</span>
+                </label>
+              </div>
             </div>
 
             <div class="dualViewport__item">
@@ -258,11 +302,19 @@
               <div class="rowBtns" style="margin-top:8px; flex-wrap:wrap;">
                 <label class="field" style="flex-direction:row; align-items:center; gap:10px; margin:0;">
                   <input id="toggle3dRays" type="checkbox" checked />
-                  <span class="help" style="margin:0;">Show rays in 3D</span>
+                  <span class="help" style="margin:0;">Show rays (3D)</span>
                 </label>
                 <label class="field" style="flex-direction:row; align-items:center; gap:10px; margin:0;">
                   <input id="toggle3dRayPlane" type="checkbox" checked />
-                  <span class="help" style="margin:0;">Show ray plane (z=0) in 3D</span>
+                  <span class="help" style="margin:0;">Show ray plane (z=0)</span>
+                </label>
+                <label class="field" style="flex-direction:row; align-items:center; gap:10px; margin:0;">
+                  <input id="toggle3dGrid" type="checkbox" checked />
+                  <span class="help" style="margin:0;">Show grid (3D)</span>
+                </label>
+                <label class="field" style="flex-direction:row; align-items:center; gap:10px; margin:0;">
+                  <input id="toggle3dAxis" type="checkbox" checked />
+                  <span class="help" style="margin:0;">Show axis (3D)</span>
                 </label>
                 <div class="help" style="align-self:flex-end; margin-left:auto;">
                   3D: Left=orbit • Middle=zoom • Right=pan
@@ -289,9 +341,6 @@
                 <option value="3" selected>3×</option>
               </select>
             </label>
-            <div class="help" style="align-self:flex-end;">
-              2D: Wheel=zoom • Drag=pan • Double‑click=reset
-            </div>
           </div>
         </div>
 
