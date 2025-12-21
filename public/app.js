@@ -702,8 +702,9 @@ function drawBlueprintOverlay(canvas, model, blueprint) {
     const [px1, py1] = toPx(L.x, labelY1);
     const [px2, py2] = toPx(L.x, labelY2);
 
-    ctx.fillText(tag, px1 - ctx.measureText(tag).width * 0.5, py1 * 1.60);
-    ctx.fillText(xText, px2 - ctx.measureText(xText).width * 0.5, py2 * 1.60);
+    // coleton
+    ctx.fillText(tag, px1 - ctx.measureText(tag).width * 0.5, py1 * 1.195);
+    ctx.fillText(xText, px2 - ctx.measureText(xText).width * 0.5, py2 * 1.235);
   });
 
   // R labels
