@@ -673,7 +673,8 @@ function drawBlueprintOverlay(canvas, model, blueprint) {
     ctx.stroke();
 
     const label = d.label;
-    ctx.fillText(label, (x1 + x2) * 0.5 - ctx.measureText(label).width * 0.5, y1 - 6 * canvasScale);
+
+    ctx.fillText(label, (x1 + x2) * 0.5 - ctx.measureText(label).width * 0.5, (y1 - 6 * canvasScale) * 1.15);
   }
 
   // lens silhouettes
@@ -701,8 +702,8 @@ function drawBlueprintOverlay(canvas, model, blueprint) {
     const [px1, py1] = toPx(L.x, labelY1);
     const [px2, py2] = toPx(L.x, labelY2);
 
-    ctx.fillText(tag, px1 - ctx.measureText(tag).width * 0.5, py1);
-    ctx.fillText(xText, px2 - ctx.measureText(xText).width * 0.5, py2);
+    ctx.fillText(tag, px1 - ctx.measureText(tag).width * 0.5, py1 * 1.60);
+    ctx.fillText(xText, px2 - ctx.measureText(xText).width * 0.5, py2 * 1.60);
   });
 
   // R labels
@@ -711,16 +712,22 @@ function drawBlueprintOverlay(canvas, model, blueprint) {
   blueprint.lenses.forEach((L, i) => {
     const isStock = !!L.isStock;
     if (isStock) {
-      const txt = `Stock CA=${mmToFixed(L.D)}mm  f=${mmToFixed(L.fEff)}mm`;
+      const txtCA = `CA=${mmToFixed(L.D)}mm`;
+      const txtF = `f=${mmToFixed(L.fEff)}mm`;
       const [px, py] = toPx(L.x, rY);
-      ctx.fillText(txt, px - ctx.measureText(txt).width * 0.5, py);
+
+      ctx.fillText(txtCA, px - ctx.measureText(txtCA).width * 0.5, py * 0.95);
+      ctx.fillText(txtF, px - ctx.measureText(txtF).width * 0.5, py * 1.0);
       return;
     }
     const r1 = (L.useLensmaker && Number.isFinite(L.R1Mm) && Math.abs(L.R1Mm) > 1e-6) ? mmToFixed(L.R1Mm) : '—';
     const r2 = (L.useLensmaker && Number.isFinite(L.R2Mm) && Math.abs(L.R2Mm) > 1e-6) ? mmToFixed(L.R2Mm) : '—';
-    const txt = `L${i + 1} R1=${r1}mm  R2=${r2}mm`;
+    const txtR1 = `R1=${r1}mm`;
+    const txtR2 = `R2=${r2}mm`;
     const [px, py] = toPx(L.x, rY);
-    ctx.fillText(txt, px - ctx.measureText(txt).width * 0.5, py);
+
+    ctx.fillText(txtR1, px - ctx.measureText(txtR1).width * 0.5, py * 0.95);
+    ctx.fillText(txtR2, px - ctx.measureText(txtR2).width * 0.5, py * 1.0);
   });
 
   ctx.restore();

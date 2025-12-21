@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "savedAtIso": "2025-12-20T20:39:52.386Z",
+  "savedAtIso": "2025-12-21T12:41:37.863Z",
   "items": [
     {
       "name": "A-unk1",
@@ -91,7 +91,7 @@
         "showRays": true,
         "showRayPlane": false,
         "showGrid": false,
-        "showAxis": false
+        "showAxis": true
       }
     }
   }
